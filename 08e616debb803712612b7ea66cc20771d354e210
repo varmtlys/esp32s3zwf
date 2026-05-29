@@ -1,1 +1,1 @@
-Fix web UI: improve node rendering with dynamic color-coded ports (yellow input, green output), add loading indicators via fetchWithLoader() for all API calls, enhance config modal with real-time field visibility updates based on node type, fix SVG connection rendering with Bezier curves
+Fix web UI: add color-coded ports (yellow input, green output), loading indicators via fetchWithLoader(), config modal with field visibility updates, SVG Bezier connection curves with mid-point delete buttons, console log viewer with auto-scroll, node selection with Delete key support.
