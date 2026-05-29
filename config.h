@@ -12,15 +12,17 @@
 #include <vector>
 #include <WebSocketsServer.h>
 #include <cJSON.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#include <map>
 
 // Global objects
 extern WebServer server;
 extern WebSocketsServer webSocket;
 extern cJSON* flowDoc;
 extern cJSON* contextDoc;
-extern bool stopExecution;
+extern volatile bool stopExecution;
 extern String localIP;
-extern String otaUrl;
 
 // Configuration
 extern char wifi_ssid[32];
@@ -28,8 +30,6 @@ extern char wifi_pass[32];
 extern bool apMode;
 
 // Tunnel
-extern WiFiClient tunnelClient;
-extern WiFiClient localClient;
 extern String tunnelHost;
 extern uint16_t tunnelPort;
 extern String tunnelProtocol;
@@ -85,5 +85,18 @@ inline cJSON* cParseFile(File& f) {
   free(buf);
   return doc;
 }
+struct WebhookEndpoint {
+  String flowName;
+  String nodeId;
+  String path;
+  bool enabled;
+};
+extern std::vector<WebhookEndpoint> webhookEndpoints;
+void rebuildWebhookCache();
+void checkAndRunSchedules();
+void executeWebhook(String flowName, String nodeId, String body);
+extern SemaphoreHandle_t wsMutex;
+extern SemaphoreHandle_t fsMutex;
+extern std::map<String, cJSON*> flowCache;
 
 #endif

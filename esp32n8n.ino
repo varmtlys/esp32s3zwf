@@ -1,7 +1,7 @@
 #include "config.h"
 #include "web_ui.h"
 #include "engine.h"
-#include "ota_update.h"
+#include "vlgr_client.h"
 #include "web_server.h"
 
 // Initialize globals
@@ -13,17 +13,18 @@ cJSON* contextDoc = NULL;
 char wifi_ssid[32] = "ESP32-WorkFlow";
 char wifi_pass[32] = "12345678";
 bool apMode = false;
-bool stopExecution = false;
+volatile bool stopExecution = false;
 String localIP = "0.0.0.0";
-String otaUrl = "";
 
 // Tunnel globals
-WiFiClient tunnelClient;
-WiFiClient localClient;
 String tunnelHost = "domain.com";
-uint16_t tunnelPort = 9000;
-String tunnelProtocol = "http";
+uint16_t tunnelPort = 443;
+String tunnelProtocol = "https";
 bool tunnelEnabled = false;
+std::vector<WebhookEndpoint> webhookEndpoints;
+SemaphoreHandle_t wsMutex = NULL;
+SemaphoreHandle_t fsMutex = NULL;
+std::map<String, cJSON*> flowCache;
 
 void loadTunnelConfig() {
   if (LittleFS.exists("/tunnel.json")) {
@@ -33,8 +34,8 @@ void loadTunnelConfig() {
     if (doc) {
       tunnelEnabled = cBool(doc, "enabled");
       tunnelHost = cStr(doc, "host", "domain.com");
-      tunnelPort = cInt(doc, "port", 9000);
-      tunnelProtocol = cStr(doc, "protocol", "http");
+      tunnelPort = cInt(doc, "port", 443);
+      tunnelProtocol = cStr(doc, "protocol", "https");
       cJSON_Delete(doc);
     }
   }
@@ -57,6 +58,10 @@ String getResetReason() {
 }
 
 void setup() {
+  wsMutex = xSemaphoreCreateRecursiveMutex();
+  fsMutex = xSemaphoreCreateRecursiveMutex();
+  initWebhookWorker();
+  contextDoc = cJSON_CreateObject();
   if (!LittleFS.begin(true)) {
     return;
   }
@@ -88,69 +93,35 @@ void setup() {
   }
 
   if (!LittleFS.exists("/flows")) LittleFS.mkdir("/flows");
+  if (!LittleFS.exists("/tables")) LittleFS.mkdir("/tables");
   
-  loadOtaConfig();
   loadTunnelConfig();
 
   configTime(0, 0, "pool.ntp.org", "time.google.com");
   broadcastEvent("{\"event\":\"log\",\"msg\":\"⏱ NTP: Syncing time...\"}");
 
   setupRoutes();
+  rebuildWebhookCache();
   server.begin();
-  
+
   webSocket.begin();
   webSocket.onEvent([](uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
   });
+
+  xTaskCreate(vlgrTask, "vlgrTask", 8192, NULL, 1, NULL);
 }
 
 unsigned long lastTick = 0;
-unsigned long lastTunnelConnect = 0;
 
 void loop() {
   server.handleClient();
   webSocket.loop();
 
-  // --- Webhook Tunnel Proxy Logic ---
-  if (tunnelEnabled && WiFi.status() == WL_CONNECTED) {
-    if (!tunnelClient.connected()) {
-      if (millis() - lastTunnelConnect > 1000) {
-        lastTunnelConnect = millis();
-        if (tunnelClient.connect(tunnelHost.c_str(), tunnelPort)) {
-          broadcastEvent("{\"event\":\"log\",\"msg\":\"🗹 Tunnel connected: " + tunnelHost + "\"}");
-        }
-      }
-    } else {
-      // Data from Tunnel -> Local
-      if (tunnelClient.available()) {
-        if (!localClient.connected()) {
-          String connectIP = "127.0.0.1";
-          localClient.connect(connectIP.c_str(), 80);
-          broadcastEvent("{\"event\":\"log\",\"msg\":\"🗘 Tunnel passing data to local (" + connectIP + ")\"}");
-        }
-        uint8_t buf[1024];
-        int len = tunnelClient.read(buf, 1024);
-        if (len > 0) {
-          localClient.write(buf, len);
-        }
-      }
-      // Data from Local -> Tunnel
-      if (localClient.available()) {
-        uint8_t buf[1024];
-        int len = localClient.read(buf, 1024);
-        if (len > 0) {
-          tunnelClient.write(buf, len);
-        }
-      }
-      
-      if (!tunnelClient.connected() && localClient.connected()) {
-        localClient.stop();
-        broadcastEvent("{\"event\":\"log\",\"msg\":\"⚠ Tunnel closed.\"}");
-      }
-    }
-  }
-  
+  // Proxy logic moved to background task
+
+  // Stats broadcast
   static unsigned long lastStats = 0;
-  if (millis() - lastStats > 1000) {
+  if (millis() - lastStats > 5000) {
     lastStats = millis();
     String stats = "{\"event\":\"stats\",\"heap\":" + String(ESP.getFreeHeap()) + 
                    ",\"psram\":" + String(ESP.getFreePsram()) + 
@@ -165,12 +136,9 @@ void loop() {
                    ",\"sdk\":\"" + String(ESP.getSdkVersion()) + 
                    "\",\"reset\":\"" + getResetReason() + 
                    "\",\"temp\":" + String(temperatureRead(), 1) + "}";
-    webSocket.broadcastTXT(stats);
+    broadcastEvent(stats);
   }
 
-  // Background Webhooks Queue - RUN EVERY TICK
-  processWebhookQueue(); 
-  
   if (millis() - lastTick > 1000) {
     lastTick = millis();
     checkAndRunSchedules();
