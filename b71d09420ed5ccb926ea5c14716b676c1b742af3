@@ -1,1 +1,1 @@
-Add caution banner to README.MD warning users that the current codebase branch is untested and may contain instabilities or unexpected behavior
+Add caution banner to README.MD warning users that the codebase branch is untested and may contain instabilities. Notifies users of the pre-refactoring state.
