@@ -1,0 +1,1 @@
+Add port reversal feature allowing nodes to swap input/output port sides for complex layout, add node cloning button for quick duplication of non-start nodes with config preserved, fix connection rendering to handle reversed node Bezier control points, add duplicate connection prevention logic
