@@ -1,0 +1,5 @@
+VLGR client: implements binary protocol (21-byte frame header) with big-endian encoding. Handles Auth/Register/HTTPReq/HTTPRes messages. Proxies HTTP responses from localhost:80 back through WebSocket. 2KB stack buffers to fit 8KB task. Auto-reconnects via WebSocketsClient.
+
+Removes: tunnel_relay.py, tunnel_relay.service, ota_update.h, old tunnelClient/localClient globals. Replaces tunnelProxyTask with vlgrTask.
+
+Docs: CONFIG.MD rewritten with VLGR+Caddy+Cloudflare deployment. README.MD updated with VLGR reference and corrected structure. FLOW.MD updated for VLGR webhook flow. NODES.MD corrected for cron limitations and output variables. AGENTS.md comprehensive rewrite with update-on-change mandate, VLGR architecture, cron limitations, partition scheme (Huge APP), and common pitfalls. Adds .gitignore.
