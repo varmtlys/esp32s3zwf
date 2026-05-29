@@ -1,0 +1,3 @@
+Web server: adds fsMutex to all API routes. Adds rebuildWebhookCache() calls on flow save/delete/enable. Validates JSON on POST /api/flow (400 on parse fail). Removes WiFi password from /api/status. Fixes NULL deref in /api/flow/status.
+
+Web UI: adds fetchWithLoader() indicators. Expands condition dropdown to 11 operators. Fixes read/write table icon swap. Adds table dropdown from filesystem. Adds console clear button. Fixes numeric corruption in updateStartMode/updateTelegramFields (parseInt). Fixes XSS via jsEscape for onclick handlers. Adds drag-dist threshold (>4px). Adds encodeURIComponent to all API calls. Fixes tunnelEnabledGlobal undeclared. Updates tunnel defaults (443, wss). Fixes getNodeHelp() crash. Adds executing WebSocket event broadcast.
