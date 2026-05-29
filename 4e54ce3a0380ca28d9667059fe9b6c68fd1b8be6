@@ -1,0 +1,1 @@
+Initial commit: foundational setup of the ESP32-S3 Zero WorkFlow platform including WiFi connection management, LittleFS filesystem initialization, AP mode fallback, NTP time sync, basic HTTP server with route handling, WebSocket server for real-time events, and the embedded single-page web application UI served from PROGMEM
