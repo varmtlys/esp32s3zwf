@@ -4,7 +4,7 @@ This guide provides detailed instructions on how to configure your device and se
 
 ---
 
-## ⚙ Wi-Fi Configuration
+## Wi-Fi Configuration
 
 When the device starts and cannot find a saved network, it enters **Access Point (AP) Mode**.
 
@@ -20,83 +20,115 @@ The device will automatically restart after saving these settings to connect to 
 
 ---
 
-## ↩ Tunneling Configuration
+## Tunneling Configuration (VLGR)
 
 Tunneling allows your ESP32-S3 to receive webhooks from the internet even if it is behind NAT or a firewall (no public IP required).
 
+The ESP32 uses a **VLGR WebSocket client** to connect to a VLGR relay server deployed on a public VPS. VLGR is a free, open-source ngrok alternative written in Go.
+
 ### `tunnel.json` Parameters:
 - `enabled`: `true`/`false` — Enable or disable the tunnel client.
-- `host`: The domain or public IP of your external proxy server.
-- `port`: The port your proxy server is listening on for tunnel connections (e.g., `9000`).
-- `protocol`: `http` or `https` (used for displaying the generated webhook URL in the UI).
+- `host`: The domain or public IP of your VLGR server.
+- `port`: The port the VLGR server listens on for WebSocket connections (default: `443` for wss://).
+- `protocol`: `wss` (WebSocket over TLS, recommended) or `ws` (plain WebSocket).
 
 ---
 
-## ⇄ External Server Setup (Caddy + socat)
+## External Server Setup (VLGR + Caddy + Cloudflare)
 
-To receive external webhooks, you need a public server (VPS) with a static IP. We will use **Caddy** for automated HTTPS/SSL and **socat** to bridge the traffic to the ESP32.
+### Step 1: Deploy VLGR Server
 
-### Step-by-Step Setup:
+On your Linux VPS (Ubuntu/Debian):
 
-#### 1. Install Caddy and socat
-On your Linux server (Ubuntu/Debian):
 ```bash
-sudo apt install -y caddy socat
+git clone https://github.com/varmtlys/vlgr
+cd vlgr
+go mod tidy
+go build -o vlgr-server ./cmd/server
 ```
 
-#### 2. Configure Caddy
-Create or edit your `Caddyfile` (usually in `/etc/caddy/Caddyfile`):
+Create a systemd service `/etc/systemd/system/vlgr.service`:
+
+```ini
+[Unit]
+Description=VLGR Tunnel Server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/opt/vlgr/vlgr-server -addr 127.0.0.1:4443 -http 127.0.0.1:8080 -domain tunnel.your-domain.com
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start:
+```bash
+sudo systemctl enable --now vlgr
+```
+
+### Step 2: Configure Caddy
+
+Caddy provides automatic HTTPS for the VLGR server's HTTP endpoint and wildcard TLS for tunnel subdomains.
+
+Install Caddy with Cloudflare DNS plugin:
+```bash
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install caddy
+```
+
+Create `/etc/caddy/Caddyfile`:
+
 ```caddy
-your-domain.com {
+# Tunnel subdomains — wildcard TLS
+*.tunnel.your-domain.com {
+    tls {
+        dns cloudflare {env.CF_API_TOKEN}
+    }
     reverse_proxy localhost:8080
 }
-```
-*Caddy will automatically handle SSL certificates for your domain.*
 
-#### 3. Run the socat Tunnel
-Run the following command to link the HTTP port (8080) to the ESP32 tunnel port (9000):
+# VLGR WebSocket endpoint
+tunnel.your-domain.com {
+    reverse_proxy localhost:4443
+}
+```
+
+Set Cloudflare API token:
 ```bash
-socat TCP-LISTEN:8080,reuseaddr,fork TCP-LISTEN:9000,reuseaddr
+export CF_API_TOKEN="your-cloudflare-api-token"
+sudo systemctl restart caddy
 ```
 
-**How it works:**
-1. **ESP32** connects to your server on port `9000` and keeps the connection open.
-2. **Caddy** receives an HTTPS request on port `443` and proxies it to `localhost:8080`.
-3. **socat** takes the traffic from `8080` and pipes it into the active connection on `9000`.
-4. The request reaches the **ESP32**, which processes the flow and returns the response.
+### Step 3: Configure ESP32
 
-> [!TIP]
-> To keep `socat` running in the background, use `screen`, `tmux`, or a systemd service.
+In the web UI, open **VLGR Tunnel** panel:
+- Enable the tunnel
+- Protocol: `wss://` (secure WebSocket)
+- Host: `tunnel.your-domain.com`
+- Port: `443`
+- Click **Save & Apply**
 
----
-
-## 🜁 OTA Updates Configuration
-
-The device can check for and install firmware updates from a remote HTTP server.
-
-### `ota.json` Parameters:
-- `url`: Base URL where your firmware files and version info are hosted.
-
-### Server-side File Structure:
-1. `version.json`:
-   ```json
-   {
-     "version": "1.0.1",
-     "url": "http://yourserver.com/firmware_v101.bin"
-   }
-   ```
-2. The firmware binary file (`.bin`).
-
-When you click "Check Update" in the UI, the device compares its `FW_VERSION` with the one in `version.json`.
+### How it works:
+1. **ESP32** opens a WebSocket connection to `wss://tunnel.your-domain.com:443`
+2. Caddy terminates TLS and forwards to VLGR server on `localhost:4443`
+3. VLGR server assigns a unique subdomain (e.g., `a3f8.tunnel.your-domain.com`)
+4. External HTTP requests to the subdomain are proxied through the WebSocket to ESP32
+5. ESP32 processes the request via its local HTTP server (port 80) and returns the response
 
 ---
 
-## 💾 File System Structure (LittleFS)
+## File System Structure (LittleFS)
 
 All data is stored in the internal flash memory:
 - `/flows/` — Contains all your workflow scenarios in `.json` format.
 - `/tables/` — JSON files used for simple data storage (local database).
-- `/wifi.json`, `/tunnel.json`, `/ota.json` — System configuration files.
+- `/wifi.json`, `/tunnel.json` — System configuration files.
 
 > [!WARNING]
 > Clearing LittleFS during flashing will delete all your flows. Always back up your `/flows` folder via the web interface.

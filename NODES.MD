@@ -18,8 +18,19 @@ Almost all configuration fields support dynamic variables using the syntax `{{no
 
 ---
 
+## 🏗 Editor Interface
+
+To improve flow navigation, the editor provides the following interface features:
+
+- **Colored Ports**: Input ports are always **Yellow** (left-aligned by default), and Output ports are always **Green** (right-aligned).
+- **Port Reversal (⇆)**: Click the reversal icon in the top-right corner of a node to swap inputs to the right and outputs to the left.
+- **Node Cloning (⧉)**: Quickly duplicate non-trigger nodes with their current settings.
+- **Loading Indicators**: Real-time feedback in the top bar and tables list during data fetches.
+
+---
+
 ## ◈ Start Node (Trigger)
-The flow entry point. A single flow can have multiple start nodes for different triggers.
+The flow entry point. Each flow can have one start node.
 
 ### Modes:
 - **Manual**: Triggered manually via the "Run" button in the Web UI.
@@ -28,7 +39,7 @@ The flow entry point. A single flow can have multiple start nodes for different 
     - `Interval`: Time in seconds.
     - `Immediate`: If true, runs as soon as the device boots/activates.
     - `Anchor`: `Start` (interval from flow start) or `End` (interval from flow finish).
-  - **Type: Cron**: Runs according to a standard Cron expression (e.g., `*/5 * * * *` for every 5 minutes).
+  - **Type: Cron**: Runs according to a 5-field Cron expression (minute hour day month weekday). Supports `*` wildcards and comma-separated lists (`1,5,30`). Does NOT support step values (`*/5`), ranges (`1-5`), or symbolic names. Example: `0 8 * * 1` (every Monday at 08:00).
 - **Webhook**: Waits for an external HTTP request.
   - **Path**: Custom relative path (e.g., `my/trigger`). URL becomes `https://yourdomain.com/webhook/my/trigger`.
   - **Enabled**: Global switch to enable/disable the trigger.
@@ -69,7 +80,7 @@ Splits the flow into two branches based on a logical comparison.
 
 ### Configuration:
 - **Value 1** & **Value 2**: Operands for comparison (usually variables).
-- **Operator**: `==` (equal), `>` (greater than), `!=` (not equal).
+- **Operator**: `==` (equal), `!=` (not equal), `>` (greater), `<` (less), `>=` (greater/equal), `<=` (less/equal), `contains` (substring match), `n-contains` (no substring), `empty` (blank/whitespace), `n-empty` (not blank).
 
 ### Branches:
 - **True (1)**: Executed if the condition is met.
@@ -108,8 +119,8 @@ Repeats a section of the flow for a specified number of times.
 - **Count**: Number of iterations.
 
 ### Branches:
-- **Body (⟳)**: Triggered on each iteration.
-- **Done (🞪)**: Triggered once the loop is finished.
+- **Done (🞪)**: (Top Port) Triggered once the loop is finished.
+- **Body (⟳)**: (Bottom Port) Triggered on each iteration.
 
 ### Output Context:
 - `index`: Current iteration number (starts from 1).
@@ -132,9 +143,9 @@ Reads JSON data from a local table stored in LittleFS.
 Appends or overwrites data in a local JSON table.
 
 ### Configuration:
-- **Table**: The name of the target table.
-- **Mode**: `Append` (add as new row) or `Overwrite` (replace entire table).
-- **Data**: JSON object representing the row to write (supports variables).
+- **Table**: The name of the table to write to (e.g., `history`).
+- **Mode**: Either "Append" (add new row) or "Overwrite" (replace all data).
+- **Data**: The JSON object to write. Supports variables inside the JSON (e.g. `{"val": {{node_1.value}}}`).
 
 ---
 
@@ -145,17 +156,17 @@ Iterates over each item in a data array (usually retrieved from a "Read Table" n
 - **Array Variable**: The path to an array (e.g., `{{read_table_1.data}}`).
 
 ### Branches:
-- **Body (⟳)**: Triggered for every item in the array.
-- **Done (🞪)**: Triggered after all items have been processed.
+- **Done (🞪)**: (Top Port) Triggered after all items have been processed.
+- **Body (⟳)**: (Bottom Port) Triggered for every item in the array.
 
 ### Output Context:
-- `item`: The current element of the array.
-- `index`: Current index (starts from 0).
+- `cur_data`: The current element of the array.
+- `index`: Current index (starts from 0, incremented to 1 on first iteration).
 
 ---
 
 ## ⎋ Break Loop
-Immediately terminates the current loop and continues execution from the loop's "Done" port.
+Immediately terminates the current active loop (the innermost loop the node is placed in) and continues execution from that loop's "Done" port.
 
 ### Configuration:
-- **Loop ID**: The ID of the loop node you want to break (e.g., `loop_1`).
+- *No configuration required.* Automatically detects the surrounding loop context.

@@ -1,0 +1,33 @@
+# Arduino build output
+build/
+*.bin
+*.elf
+*.hex
+*.map
+
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# IDE
+.vscode/
+*.code-workspace
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Dependencies
+libraries/
+
+# Python
+__pycache__/
+*.pyc
+
+# Temporary
+*.tmp
+*.log
