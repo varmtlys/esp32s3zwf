@@ -5,14 +5,28 @@
 #include "web_ui.h"
 #include "engine.h"
 
+inline String sanitizeName(const String& name) {
+  String s = name;
+  s.replace("/", "");
+  s.replace("\\", "");
+  s.replace("..", "");
+  return s;
+}
+
 bool loadFlow(String name) {
   String path = "/flows/" + name + ".json";
-  if (!LittleFS.exists(path)) return false;
-  File f = LittleFS.open(path, "r");
-  if (flowDoc) cJSON_Delete(flowDoc);
-  flowDoc = cParseFile(f);
-  f.close();
-  return (flowDoc != NULL);
+  bool success = false;
+  if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+    if (LittleFS.exists(path)) {
+      File f = LittleFS.open(path, "r");
+      if (flowDoc) cJSON_Delete(flowDoc);
+      flowDoc = cParseFile(f);
+      f.close();
+      success = (flowDoc != NULL);
+    }
+    xSemaphoreGiveRecursive(fsMutex);
+  }
+  return success;
 }
 
 void setupRoutes() {
@@ -22,38 +36,44 @@ void setupRoutes() {
 
   server.on("/api/flows", HTTP_GET, []() {
     cJSON* arr = cJSON_CreateArray();
-    File root = LittleFS.open("/flows");
-    File file = root.openNextFile();
-    while(file){
-      String name = String(file.name());
-      if(name.endsWith(".json")) {
-        cJSON* obj = cJSON_CreateObject();
-        String flowName = name.substring(0, name.length() - 5);
-        cJSON_AddStringToObject(obj, "name", flowName.c_str());
-        
-        File f = LittleFS.open("/flows/" + name, "r");
-        cJSON* tmp = cParseFile(f);
-        f.close();
-        
-        bool enabled = false;
-        if (tmp) {
-          cJSON* nodes = cGet(tmp, "nodes");
-          if (nodes && cJSON_IsArray(nodes)) {
-            cJSON* n;
-            cJSON_ArrayForEach(n, nodes) {
-              if (n && strcmp(cStr(n, "type"), "start") == 0) {
-                cJSON* cfg = cGet(n, "config");
-                if (cfg) enabled = cBool(cfg, "enabled");
-                break;
+    if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+      if (LittleFS.exists("/flows")) {
+        File root = LittleFS.open("/flows");
+        File file = root.openNextFile();
+        while(file){
+          String name = String(file.name());
+          if(name.endsWith(".json")) {
+            cJSON* obj = cJSON_CreateObject();
+            String flowName = name.substring(0, name.length() - 5);
+            cJSON_AddStringToObject(obj, "name", flowName.c_str());
+            
+            File f = LittleFS.open("/flows/" + name, "r");
+            cJSON* tmp = cParseFile(f);
+            f.close();
+            
+            bool enabled = false;
+            if (tmp) {
+              cJSON* nodes = cGet(tmp, "nodes");
+              if (nodes && cJSON_IsArray(nodes)) {
+                cJSON* n;
+                cJSON_ArrayForEach(n, nodes) {
+                  if (n && strcmp(cStr(n, "type"), "start") == 0) {
+                    cJSON* cfg = cGet(n, "config");
+                    if (cfg) enabled = cBool(cfg, "enabled");
+                    break;
+                  }
+                }
               }
+              cJSON_Delete(tmp);
             }
+            cJSON_AddBoolToObject(obj, "enabled", enabled);
+            cJSON_AddItemToArray(arr, obj);
           }
-          cJSON_Delete(tmp);
+          file = root.openNextFile();
         }
-        cJSON_AddBoolToObject(obj, "enabled", enabled);
-        cJSON_AddItemToArray(arr, obj);
+        root.close();
       }
-      file = root.openNextFile();
+      xSemaphoreGiveRecursive(fsMutex);
     }
     String out = cSerialize(arr);
     cJSON_Delete(arr);
@@ -72,43 +92,63 @@ void setupRoutes() {
   });
 
   server.on("/api/flow", HTTP_POST, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") name = "default";
     if (server.hasArg("plain")) {
       if (flowDoc) cJSON_Delete(flowDoc);
       flowDoc = cJSON_Parse(server.arg("plain").c_str());
-      if(!LittleFS.exists("/flows")) LittleFS.mkdir("/flows");
-      File f = LittleFS.open("/flows/" + name + ".json", "w");
-      String s = cSerialize(flowDoc);
-      f.print(s);
-      f.close();
+      if (!flowDoc) {
+        server.send(400, "text/plain", "Invalid JSON");
+        return;
+      }
+      
+      if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+        if(!LittleFS.exists("/flows")) LittleFS.mkdir("/flows");
+        File f = LittleFS.open("/flows/" + name + ".json", "w");
+        if (f) {
+          String s = cSerialize(flowDoc);
+          f.print(s);
+          f.close();
+        }
+        xSemaphoreGiveRecursive(fsMutex);
+      }
+      
       server.send(200, "text/plain", "OK");
+      rebuildWebhookCache();
     }
   });
 
   server.on("/api/flow", HTTP_DELETE, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") { server.send(400, "text/plain", "Missing name"); return; }
-    LittleFS.remove("/flows/" + name + ".json");
+    if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+      LittleFS.remove("/flows/" + name + ".json");
+      xSemaphoreGiveRecursive(fsMutex);
+    }
     server.send(200, "text/plain", "OK");
+    rebuildWebhookCache();
   });
 
   // --- Tables API ---
   server.on("/api/tables", HTTP_GET, []() {
-    if(!LittleFS.exists("/tables")) LittleFS.mkdir("/tables");
     cJSON* arr = cJSON_CreateArray();
-    File root = LittleFS.open("/tables");
-    File file = root.openNextFile();
-    while(file){
-      String name = String(file.name());
-      if(name.endsWith(".json")) {
-        String tableName = name.substring(0, name.length() - 5);
-        cJSON* item = cJSON_CreateObject();
-        cJSON_AddStringToObject(item, "name", tableName.c_str());
-        cJSON_AddNumberToObject(item, "size", file.size());
-        cJSON_AddItemToArray(arr, item);
+    if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+      if(!LittleFS.exists("/tables")) LittleFS.mkdir("/tables");
+      File root = LittleFS.open("/tables");
+      File file = root.openNextFile();
+      while(file){
+        String name = String(file.name());
+        if(name.endsWith(".json")) {
+          String tableName = name.substring(0, name.length() - 5);
+          cJSON* item = cJSON_CreateObject();
+          cJSON_AddStringToObject(item, "name", tableName.c_str());
+          cJSON_AddNumberToObject(item, "size", file.size());
+          cJSON_AddItemToArray(arr, item);
+        }
+        file = root.openNextFile();
       }
-      file = root.openNextFile();
+      root.close();
+      xSemaphoreGiveRecursive(fsMutex);
     }
     String out = cSerialize(arr);
     cJSON_Delete(arr);
@@ -116,23 +156,29 @@ void setupRoutes() {
   });
 
   server.on("/api/table", HTTP_POST, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") { server.send(400, "text/plain", "Missing name"); return; }
-    if(!LittleFS.exists("/tables")) LittleFS.mkdir("/tables");
-    File f = LittleFS.open("/tables/" + name + ".json", "w");
-    if (f) {
-      f.print("[]");
-      f.close();
-      server.send(200, "text/plain", "OK");
-    } else {
-      server.send(500, "text/plain", "Error creating table");
+    if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+      if(!LittleFS.exists("/tables")) LittleFS.mkdir("/tables");
+      File f = LittleFS.open("/tables/" + name + ".json", "w");
+      if (f) {
+        f.print("[]");
+        f.close();
+        server.send(200, "text/plain", "OK");
+      } else {
+        server.send(500, "text/plain", "Error creating table");
+      }
+      xSemaphoreGiveRecursive(fsMutex);
     }
   });
 
   server.on("/api/table", HTTP_DELETE, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") { server.send(400, "text/plain", "Missing name"); return; }
-    LittleFS.remove("/tables/" + name + ".json");
+    if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+      LittleFS.remove("/tables/" + name + ".json");
+      xSemaphoreGiveRecursive(fsMutex);
+    }
     server.send(200, "text/plain", "OK");
   });
 
@@ -140,22 +186,28 @@ void setupRoutes() {
     String name = server.arg("name");
     if(name == "") { server.send(400, "text/plain", "Missing name"); return; }
     String path = "/tables/" + name + ".json";
-    if (!LittleFS.exists(path)) {
-      server.send(404, "application/json", "[]");
-      return;
+    String out = "[]";
+    if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+      if (LittleFS.exists(path)) {
+        File f = LittleFS.open(path, "r");
+        out = f.readString();
+        f.close();
+      }
+      xSemaphoreGiveRecursive(fsMutex);
     }
-    File f = LittleFS.open(path, "r");
-    server.streamFile(f, "application/json");
-    f.close();
+    server.send(200, "application/json", out);
   });
 
   server.on("/api/run", HTTP_POST, []() {
     String name = server.arg("name");
     if(name == "") name = "default";
-    loadFlow(name);
-    stopExecution = false;
-    server.send(200, "text/plain", "Started");
-    startFlowFromTrigger(false, name);
+    if (loadFlow(name)) {
+      stopExecution = false;
+      server.send(200, "text/plain", "Started");
+      startFlowFromTrigger(flowDoc, false, name);
+    } else {
+      server.send(404, "text/plain", "Not Found");
+    }
   });
 
   server.on("/api/flow/status", HTTP_POST, []() {
@@ -166,14 +218,17 @@ void setupRoutes() {
       cJSON* node;
       cJSON_ArrayForEach(node, nodes) {
         if (strcmp(cStr(node, "type"), "start") == 0) {
-          cSetBool(cGet(node, "config"), "enabled", status);
+          cJSON* cfg = cGet(node, "config");
+          if (cfg) cSetBool(cfg, "enabled", status);
           break;
         }
       }
-      File f = LittleFS.open("/flows/" + name + ".json", "w");
-      String s = cSerialize(flowDoc);
-      f.print(s);
-      f.close();
+      if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+        File f = LittleFS.open("/flows/" + name + ".json", "w");
+        if (f) { f.print(cSerialize(flowDoc)); f.close(); }
+        xSemaphoreGiveRecursive(fsMutex);
+      }
+      rebuildWebhookCache();
       server.send(200, "text/plain", "OK");
     } else {
       server.send(404, "text/plain", "Not Found");
@@ -187,9 +242,11 @@ void setupRoutes() {
 
   server.on("/api/wifi", HTTP_POST, []() {
     if (server.hasArg("plain")) {
-      File f = LittleFS.open("/wifi.json", "w");
-      f.print(server.arg("plain"));
-      f.close();
+      if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
+        File f = LittleFS.open("/wifi.json", "w");
+        if (f) { f.print(server.arg("plain")); f.close(); }
+        xSemaphoreGiveRecursive(fsMutex);
+      }
       server.send(200, "text/plain", "OK");
       delay(500);
       ESP.restart();
@@ -200,7 +257,6 @@ void setupRoutes() {
     cJSON* doc = cJSON_CreateObject();
     cJSON_AddBoolToObject(doc, "apMode", apMode);
     cJSON_AddStringToObject(doc, "ssid", wifi_ssid);
-    cJSON_AddStringToObject(doc, "pass", wifi_pass);
     cJSON_AddNumberToObject(doc, "heap", ESP.getFreeHeap());
     cJSON_AddStringToObject(doc, "version", FW_VERSION);
     cJSON_AddBoolToObject(doc, "tunnel", tunnelEnabled);
@@ -227,68 +283,20 @@ void setupRoutes() {
       if (doc) {
         tunnelEnabled = cBool(doc, "enabled");
         tunnelHost = cStr(doc, "host", "domain.com");
-        tunnelPort = cInt(doc, "port", 9000);
-        tunnelProtocol = cStr(doc, "protocol", "http");
-        
+        tunnelPort = cInt(doc, "port", 443);
+        tunnelProtocol = cStr(doc, "protocol", "https");
+        cJSON_Delete(doc);
+      }
+      if (fsMutex && xSemaphoreTakeRecursive(fsMutex, portMAX_DELAY)) {
         File f = LittleFS.open("/tunnel.json", "w");
-        String s = cSerialize(doc);
-        f.print(s);
-        f.close();
-        cJSON_Delete(doc);
+        if (f) {
+          cJSON* saveDoc = cJSON_Parse(server.arg("plain").c_str());
+          if (saveDoc) { String s = cSerialize(saveDoc); f.print(s); cJSON_Delete(saveDoc); }
+          f.close();
+        }
+        xSemaphoreGiveRecursive(fsMutex);
       }
-      tunnelClient.stop();
-      localClient.stop();
       server.send(200, "text/plain", "OK");
-    }
-  });
-
-  // OTA Routes
-  server.on("/api/ota/config", HTTP_GET, []() {
-    cJSON* doc = cJSON_CreateObject();
-    cJSON_AddStringToObject(doc, "url", otaUrl.c_str());
-    cJSON_AddStringToObject(doc, "version", FW_VERSION);
-    String out = cSerialize(doc);
-    cJSON_Delete(doc);
-    server.send(200, "application/json", out);
-  });
-
-  server.on("/api/ota/config", HTTP_POST, []() {
-    if (server.hasArg("plain")) {
-      cJSON* doc = cJSON_Parse(server.arg("plain").c_str());
-      if (doc) {
-        otaUrl = cStr(doc, "url");
-        cJSON_Delete(doc);
-      }
-      saveOtaConfig();
-      server.send(200, "text/plain", "OK");
-    }
-  });
-
-  server.on("/api/ota/check", HTTP_GET, []() {
-    String result = checkForUpdate();
-    server.send(200, "application/json", result);
-  });
-
-  server.on("/api/ota/update", HTTP_POST, []() {
-    if (!server.hasArg("plain")) {
-      server.send(400, "text/plain", "Missing body");
-      return;
-    }
-    cJSON* doc = cJSON_Parse(server.arg("plain").c_str());
-    String firmwareUrl = doc ? String(cStr(doc, "url")) : "";
-    if (doc) cJSON_Delete(doc);
-    
-    String result = performOtaUpdate(firmwareUrl);
-    server.send(200, "application/json", result);
-    
-    cJSON* res = cJSON_Parse(result.c_str());
-    if (res) {
-      if (strcmp(cStr(res, "status"), "ok") == 0) {
-        cJSON_Delete(res);
-        delay(1000);
-        ESP.restart();
-      }
-      cJSON_Delete(res);
     }
   });
 
@@ -305,61 +313,19 @@ void setupRoutes() {
         while(p.endsWith("/")) p = p.substring(0, p.length() - 1);
         return p;
       };
-
-      int flowStart = 9;
-      String triggerPath = normalize(uri.substring(flowStart));
-      broadcastEvent("{\"event\":\"log\",\"msg\":\"🕭 Webhook logic: matching normalized path [" + triggerPath + "]\"}");
+      String triggerPath = normalize(uri.substring(9));
+      String body = server.hasArg("plain") ? server.arg("plain") : "";
       
-      File root = LittleFS.open("/flows");
-      File file = root.openNextFile();
-      int matchCount = 0;
-      int flowCount = 0;
-      while (file) {
-        String flowFilename = String(file.name());
-        if (flowFilename.endsWith(".json")) {
-           flowCount++;
-           String flowName = flowFilename.substring(0, flowFilename.length() - 5);
-           
-           File f = LittleFS.open("/flows/" + flowFilename, "r");
-           cJSON* doc = cParseFile(f);
-           f.close();
-           if (doc) {
-              cJSON* nodes = cGet(doc, "nodes");
-              cJSON* n;
-              cJSON_ArrayForEach(n, nodes) {
-                if (strcmp(cStr(n, "type"), "start") == 0) {
-                  cJSON* cfg = cGet(n, "config");
-                  if (strcmp(cStr(cfg, "mode"), "webhook") == 0) {
-                    String nodePath = normalize(cStr(cfg, "path", ""));
-                    String nodeId = cStr(n, "id");
-                    if (triggerPath == nodeId || (nodePath.length() > 0 && triggerPath == nodePath) || (nodePath.length() == 0 && triggerPath == "")) {
-                      if (cBool(cfg, "enabled")) {
-                        broadcastEvent("{\"event\":\"log\",\"msg\":\"◎ Match! Queuing " + flowName + " (Node: " + nodeId + ")\"}");
-                        
-                        WebhookRequest req;
-                        req.flowName = flowName;
-                        req.nodeId = nodeId;
-                        req.body = server.hasArg("plain") ? server.arg("plain") : "";
-                        webhookQueue.push_back(req);
-                        matchCount++;
-                      } else {
-                        broadcastEvent("{\"event\":\"log\",\"msg\":\"⚠ " + flowName + " matches but is DISABLED.\"}");
-                      }
-                    }
-                  }
-                }
-              }
-              cJSON_Delete(doc);
-           }
-        }
-        file = root.openNextFile();
+      for (const auto& ep : webhookEndpoints) {
+         if (triggerPath == ep.nodeId || (ep.path.length() > 0 && triggerPath == normalize(ep.path)) || (ep.path.length() == 0 && triggerPath == "")) {
+            if (ep.enabled) {
+              executeWebhook(ep.flowName, ep.nodeId, body);
+              server.send(200, "text/plain", "OK");
+              return;
+            }
+         }
       }
-      if (matchCount > 0) {
-        server.send(200, "text/plain", "OK Triggered " + String(matchCount) + " flows");
-      } else {
-        broadcastEvent("{\"event\":\"log\",\"msg\":\"? No match found for " + triggerPath + " (searched " + String(flowCount) + " files)\"}");
-        server.send(404, "text/plain", "Not Found");
-      }
+      server.send(404, "text/plain", "No match found");
       return;
     }
     else if (apMode) {

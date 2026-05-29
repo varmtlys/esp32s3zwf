@@ -210,8 +210,7 @@ margin-bottom: 12px;
 <div id="flow-mgmt-list" style="overflow-y:auto; max-height:250px"></div>
 <hr style="border:0; border-top:1px solid var(--node-border); margin:10px 0">
 <button class="btn-secondary" style="background:#4f46e5" onclick="openWifiConfig()">⚙ WiFi</button>
-<button class="btn-secondary" style="background:#0e7c42; margin-top:5px" onclick="openOtaPanel()">🜁 Update</button>
-<button class="btn-secondary" style="margin-top:5px" onclick="openTunnelPanel()">↩ Webhook Tunnel</button>
+<button class="btn-secondary" style="margin-top:5px" onclick="openTunnelPanel()">↩ VLGR Tunnel</button>
 <button class="btn-secondary" style="margin-top:5px; background:var(--table); color:#000" onclick="openTablesPanel()">🗐 Tables</button>
 </div>
 <div id="top-bar">
@@ -266,29 +265,6 @@ margin-bottom: 12px;
 <button class="btn-secondary" onclick="document.getElementById('wifi-panel').classList.remove('open')">Cancel</button>
 </div>
 </div>
-<div id="ota-panel" class="config-overlay" style="z-index:101">
-<h3>Firmware Update</h3>
-<div class="help-box">
-<strong>OTA Update</strong><br>
-Current version: <strong id="ota-current-ver">-</strong><br>
-Set the URL base where <code>version.json</code> and <code>firmware.bin</code> are hosted.
-</div>
-<label>Update Server URL</label>
-<input id="ota-url" placeholder="http://example.com/firmware/">
-<button class="btn-primary" style="margin-bottom:8px" onclick="saveOtaUrl()">Save URL</button>
-<button class="btn-secondary" style="background:#0e7c42; margin-bottom:8px" onclick="checkOta()">Check for Updates</button>
-<div id="ota-status" style="font-size:0.8rem; color:#8b949e; margin-bottom:10px"></div>
-<div id="ota-update-section" style="display:none">
-<div style="background:rgba(35,134,54,0.2); border:1px solid #238636; border-radius:6px; padding:10px; margin-bottom:10px; font-size:0.8rem">
-New version available: <strong id="ota-remote-ver"></strong>
-</div>
-<button class="btn-danger" style="background:#238636" id="ota-update-btn" onclick="performOta()">Update Now</button>
-</div>
-<div class="actions">
-<button class="btn-secondary" onclick="document.getElementById('ota-panel').classList.remove('open')">Close</button>
-</div>
-</div>
-</div>
 </div>
 
 <div id="tables-panel" class="config-overlay">
@@ -306,20 +282,21 @@ New version available: <strong id="ota-remote-ver"></strong>
 </div>
 
 <div id="tunnel-panel" class="config-overlay" style="z-index:101; width:500px; max-height:80vh; overflow-y:auto">
-<h3>Webhook Tunnel</h3>
+<h3>VLGR Tunnel</h3>
 <div class="help-box">
-Proxies incoming HTTP requests from a public relay server.
+Connects to a VLGR relay server via WebSocket to expose local webhooks to the internet.<br>
+<small>VLGR server: github.com/varmtlys/vlgr</small>
 </div>
-<label><input type="checkbox" id="tunnel-enabled" style="width:auto; margin-bottom:10px"> Enable Tunnel Connection</label>
+<label><input type="checkbox" id="tunnel-enabled" style="width:auto; margin-bottom:10px"> Enable VLGR Tunnel</label>
 <label>Protocol</label>
 <select id="tunnel-protocol">
-<option value="http">http://</option>
-<option value="https">https://</option>
+<option value="wss">wss:// (secure WebSocket)</option>
+<option value="ws">ws:// (plain WebSocket)</option>
 </select>
-<label>Relay Host (e.g. domain.com)</label>
+<label>VLGR Server Host</label>
 <input id="tunnel-host" placeholder="domain.com">
-<label>Relay Port (80, 443, or custom)</label>
-<input id="tunnel-port" type="number" placeholder="80">
+<label>Port (443 for wss://)</label>
+<input id="tunnel-port" type="number" placeholder="443">
 <div class="actions">
 <button class="btn-primary" onclick="saveTunnelConfig()">Save &amp; Apply</button>
 <button class="btn-secondary" onclick="document.getElementById('tunnel-panel').classList.remove('open')">Cancel</button>
@@ -327,43 +304,20 @@ Proxies incoming HTTP requests from a public relay server.
 </div>
 </div>
 <script>
-function copyToClipboard(text, el) {
-const ta = document.createElement('textarea');
-ta.value = text;
-ta.setAttribute('readonly', '');
-ta.style.position = 'fixed';
-ta.style.left = '-9999px';
-ta.style.top = '0';
-document.body.appendChild(ta);
-ta.select();
-ta.setSelectionRange(0, 99999);
-try {
-document.execCommand('copy');
-const originalText = el.innerText;
-const originalBorder = el.style.borderStyle;
-el.innerText = '✓ Copied!';
-el.style.borderStyle = 'solid';
-setTimeout(() => {
-el.innerText = originalText;
-el.style.borderStyle = originalBorder;
-}, 2000);
-} catch (err) {
-log('Failed to copy: ' + err);
-}
-document.body.removeChild(ta);
-}
+
+function copyToClipboard(t,e){navigator.clipboard.writeText(t).catch(()=>{})}
 function isAnyModalOpen() {
-  return document.querySelector('.config-overlay.open') !== null;
+  return !!document.querySelector('.config-overlay.open')
 }
 async function fetchWithLoader(url, options = {}) {
   const loader = document.getElementById('loader');
   if(loader) loader.style.display = 'flex';
   try {
-    const res = await window.fetch(url, options);
-    return res;
+const res = await window.fetch(url, options);
+return res;
   } catch(e) { throw e; }
   finally {
-    if(loader) loader.style.display = 'none';
+if(loader) loader.style.display = 'none';
   }
 }
 // --- Tables Management ---
@@ -392,18 +346,18 @@ document.getElementById('table-data-view').value = '';
 async function createTable() {
 const val = document.getElementById('new-table-name').value.trim();
 if (!val) return;
-await fetchWithLoader(`/api/table?name=${val}`, { method: 'POST' });
+await fetchWithLoader(`/api/table?name=${encodeURIComponent(val)}`, { method: 'POST' });
 document.getElementById('new-table-name').value = '';
 await loadTablesList();
 }
 async function deleteTable(name) {
 if (!confirm(`Delete table ${name}? All data will be lost.`)) return;
-await fetchWithLoader(`/api/table?name=${name}`, { method: 'DELETE' });
+await fetchWithLoader(`/api/table?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
 await loadTablesList();
 }
 async function viewTableData(name) {
 try {
-const res = await fetchWithLoader(`/api/table/data?name=${name}`);
+const res = await fetchWithLoader(`/api/table/data?name=${encodeURIComponent(name)}`);
 const data = await res.json();
 document.getElementById('table-data-view').value = JSON.stringify(data, null, 2);
 } catch(e) { document.getElementById('table-data-view').value = "Error reading data."; }
@@ -423,22 +377,23 @@ const inner = document.getElementById('canvas-inner');
 if (inner) inner.style.transform = `translate(${panX}px, ${panY}px)`;
 document.getElementById('canvas').style.backgroundPosition = `${panX}px ${panY}px`;
 }
+let dragDist = 0;
 window.onmousedown = (e) => {
   if (e.target.id === 'canvas' || e.target.id === 'svg-connections' || e.target.id === 'canvas-inner') {
-    isPanning = true;
-    startPanX = e.clientX - panX;
-    startPanY = e.clientY - panY;
-    if (!document.getElementById('config-panel').classList.contains('open')) {
-      document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
-      selectedNodeId = null;
-    }
+isPanning = true;
+startPanX = e.clientX - panX;
+startPanY = e.clientY - panY;
+if (!document.getElementById('config-panel').classList.contains('open')) {
+  document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
+  selectedNodeId = null;
+}
   }
 };
 async function init() {
 try {
 const wifiStatus = await fetchWithLoader('/api/status');
 const status = await wifiStatus.json();
-wifiData = { ssid: status.ssid, pass: status.pass };
+wifiData = { ssid: status.ssid, pass: '' };
 if(status.apMode) {
 document.getElementById('wifi-warning').style.display = 'block';
 }
@@ -493,11 +448,6 @@ document.querySelectorAll('.node').forEach(n => n.classList.remove('executing'))
 document.querySelectorAll('.loop-counter').forEach(el => el.innerText = '');
 }, 500);
 }
-if (data.event === 'ota') {
-  const statusEl = document.getElementById('ota-status');
-  if (data.status === 'downloading') statusEl.innerHTML = '<div class="spinner"></div> ⇘ Downloading firmware...';
-  else if (data.status === 'success') statusEl.innerText = '🗹 Update successful! Rebooting...';
-}
 if (data.event === 'log') {
   log(data.msg);
 }
@@ -518,8 +468,8 @@ list.innerHTML = flowList.map(f => {
 const safe = escapeHtml(f.name);
 return `
 <div class="flow-mgmt-item ${f.name.trim() === currentFlow.trim() ? 'active' : ''}">
-<span onclick="openFlow('${safe}')">${safe}</span>
-<div class="toggle ${f.enabled?'':'off'}" onclick="toggleFlowEnabled('${safe}', ${!f.enabled})">
+<span onclick="openFlow('${jsEscape(f.name)}')">${safe}</span>
+<div class="toggle ${f.enabled?'':'off'}" onclick="toggleFlowEnabled('${jsEscape(f.name)}', ${!f.enabled})">
 ${f.enabled?'ON':'OFF'}
 </div>
 </div>`;
@@ -528,7 +478,7 @@ ${f.enabled?'ON':'OFF'}
 if(!flowList.find(f => f.name === currentFlow) && flowList.length > 0) currentFlow = flowList[0].name;
 }
 async function toggleFlowEnabled(name, status) {
-await fetchWithLoader(`/api/flow/status?name=${name}&enabled=${status}`, { method: 'POST' });
+await fetchWithLoader(`/api/flow/status?name=${encodeURIComponent(name)}&enabled=${status}`, { method: 'POST' });
 log(`Flow ${name} ${status ? 'enabled' : 'disabled'}`);
 refreshFlowList();
 }
@@ -537,7 +487,7 @@ currentFlow = name;
 log(`Opening flow: ${name}`);
 refreshFlowList(); // Update UI highlighting immediately
 try {
-const res = await fetchWithLoader(`/api/flow?name=${name}`);
+const res = await fetchWithLoader(`/api/flow?name=${encodeURIComponent(name)}`);
 const data = await res.json();
 nodes = data.nodes || [];
 connections = data.connections || [];
@@ -545,8 +495,8 @@ if(data.pan) { panX = data.pan.x || 0; panY = data.pan.y || 0; } else { panX = 0
 updatePan();
 nodes.forEach(n => {
   if (n.type === 'start' && n.config) {
-    if (!n.config.schedType) n.config.schedType = 'period';
-    if (!n.config.cron) n.config.cron = '* * * * *';
+if (!n.config.schedType) n.config.schedType = 'period';
+if (!n.config.cron) n.config.cron = '* * * * *';
   }
 });
 render();
@@ -567,13 +517,13 @@ render();
 }
 function log(msg) {
 const c = document.getElementById('console');
-c.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>`;
+const safe = escapeHtml(String(msg));
+c.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${safe}</div>`;
 while (c.children.length > 100) c.removeChild(c.firstChild);
 c.scrollTop = c.scrollHeight;
 }
-function escapeHtml(s) {
-return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
+function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function jsEscape(s){return s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
 function reversePorts(e, id) {
 e.stopPropagation();
 const node = nodes.find(n => n.id === id);
@@ -619,32 +569,19 @@ log(`Added node: ${id}`);
 }
 function getDefaultConfig(type) {
 if (type === 'start') return { mode: 'manual', schedType: 'period', interval: 60, cron: '* * * * *', enabled: false, immediate: false, anchor: 'start', last_run: 0, last_finished: 0, path: '' };
-if (type === 'http') return { url: 'http://', method: 'GET', headers: '', body: '' };
+if (type === 'read_table') return { table: '' };
+if (type === 'write_table') return { table: '', write_mode: 'append', data: '{\n  "key": "{{node_id.property}}"\n}' };
+if (type === 'loop') return { count: 1 };
+if (type === 'http') return { url: 'https://', method: 'GET', headers: '', body: '' };
 if (type === 'delay') return { ms: 1000 };
-if (type === 'condition') return { value1: '{{node_id.key}}', op: '==', value2: 'value' };
+if (type === 'condition') return { value1: '', op: '==', value2: '' };
 if (type === 'transform') return { script: 'SET output = {{http_1.status}} + 10' };
 if (type === 'telegram') return { token: 'TOKEN', method: 'sendMessage', chat_id: 'ID', text: 'Hello' };
-if (type === 'loop_array') return { array: '{{read_table_1.data}}' };
-if (type === 'break_loop') return { loop_id: '' };
-if (type === 'webhook') return { url: '' };
+if (type === 'loop_array') return { };
+if (type === 'break_loop') return { };
 return {};
 }
-function getNodeHelp(type) {
-const h = {
-start: '◈ <b>Start</b> — Manual, Schedule or Webhook. One per flow.',
-http: '⇄ <b>HTTP</b> — GET/POST. Use <code>{{id.key}}</code> in URL/Body. Result: <code>data</code>, <code>status</code>.',
-condition: '⎇ <b>Condition</b> — Compare values (==, !=, >). Routes to 1/0.',
-delay: '⏱ <b>Delay</b> — Pause in ms (1000=1s).',
-transform: 'ƒ <b>Transform</b> — <code>SET key = {{var}} + 10</code>. Math: + - * /',
-loop: '⟳ <b>Loop</b> — Repeat N times. Index: <code>{{id.index}}</code>. Ports: 🞪/⟳.',
-telegram: '✉ <b>Telegram</b> — sendMessage/sendPhoto via Bot API. Use <code>{{id.key}}</code>.',
-read_table: '⇱ <b>Read Table</b> — Read a JSON table from local storage. Output: <code>data</code> (array), <code>count</code>.',
-write_table: '⇲ <b>Write Table</b> — Append or overwrite a row in a table. Use JSON for <code>data</code>.',
-loop_array: '⊟ <b>Loop Array</b> — Iterate over an array (e.g. <code>{{read_table_1.data}}</code>). Output: <code>item</code>, <code>index</code>. Ports: 🞪/⟳.',
-break_loop: '⎋ <b>Break Loop</b> — Interrupts the specified loop and continues from its 🞪 port.',
-webhook: '↩ <b>Webhook Tunnel</b> — Secure reverse tunnel for receiving external triggers. Supports custom paths, HTTP/HTTPS, and automatic domain mapping.'
-};
-return h[type] || '';
+function getNodeHelp(t){return{start:'◈ Trigger: manual, schedule (interval/cron), or webhook',http:'⇄ HTTP GET/POST/PUT/DELETE with variables',condition:'⎇ Compare values, branch true/false',delay:'⏱ Pause N ms',transform:'ƒ Math with SET key=expr',loop:'⟳ Repeat N times, body/done ports',telegram:'✉ sendMessage/sendPhoto',read_table:'⇱ Load JSON from /tables/',write_table:'⇲ Append/overwrite JSON to table',loop_array:'⊟ Iterate array from previous node',break_loop:'⎋ Exit current loop'}[t]||'';}
 }
 
 function render() {
@@ -672,8 +609,8 @@ if(node.type==='delay') icon='⏱';
 if(node.type==='transform') icon='ƒ';
 if(node.type==='loop') icon='⟳';
 if(node.type==='telegram') icon='✉';
-if(node.type==='read_table') icon='⇲';
-if(node.type==='write_table') icon='⇱';
+if(node.type==='read_table') icon='⇱';
+if(node.type==='write_table') icon='⇲';
 if(node.type==='loop_array') icon='⊟';
 if(node.type==='break_loop') icon='⎋';
 el.innerHTML = `
@@ -743,8 +680,10 @@ document.querySelectorAll('.node').forEach(n => n.classList.remove('selected'));
 el.classList.add('selected');
 selectedNodeId = node.id;
 dragInfo = { active: true, node, offset: { x: e.clientX - node.x - panX, y: e.clientY - node.y - panY } };
+dragDist = 0;
 };
 el.onclick = (e) => {
+if(dragDist > 4) return;
 if(e.target.closest('.port') || e.target.closest('.node-clone-btn')) return;
 e.stopPropagation();
 openConfig(node);
@@ -800,6 +739,7 @@ updatePan();
 } else if (dragInfo.active) {
 const newX = e.clientX - dragInfo.offset.x - panX;
 const newY = e.clientY - dragInfo.offset.y - panY;
+dragDist = Math.abs(newX - dragInfo.node.x) + Math.abs(newY - dragInfo.node.y);
 dragInfo.node.x = Math.round(newX / 20) * 20;
 dragInfo.node.y = Math.round(newY / 20) * 20;
 render();
@@ -852,20 +792,27 @@ html += `<label>Mode</label><select id="cfg-${key}" onchange="updateStartMode('$
 </select>`;
 if (node.config.mode === 'webhook') {
   const p = node.config.path || node.id;
-  const pub = `${tunnelProtocolGlobal}://${tunnelHostGlobal}/webhook/${p}`;
+  const pub = `https://${tunnelHostGlobal}/webhook/${p}`;
   html += `<label>Webhook URL (from tunnel settings)</label><div class="copyable-url" onclick="copyToClipboard('${pub}', this)" title="Click to copy">${pub}</div>`;
 }
 } else if (key === 'path' && node.type === 'start') {
   if (node.config.mode === 'webhook') {
-    html += `<label>Webhook Path (optional)</label><input id="cfg-${key}" value="${node.config[key]}" placeholder="e.g. my-trigger (default is node ID)">`;
+html += `<label>Webhook Path (optional)</label><input id="cfg-${key}" value="${node.config[key]}" placeholder="e.g. my-trigger (default is node ID)">`;
   } else {
-    continue;
+continue;
   }
 } else if (key === 'op') {
 html += `<label>Operator</label><select id="cfg-${key}">
-<option value="==" ${node.config[key]=='=='?'selected':''}>Equals</option>
-<option value="!=" ${node.config[key]=='!='?'selected':''}>Not Equals</option>
-<option value=">" ${node.config[key]=='>'?'selected':''}>Greater Than</option>
+<option value="==" ${node.config[key]=='=='?'selected':''}>Equals (==)</option>
+<option value="!=" ${node.config[key]=='!='?'selected':''}>Not Equals (!=)</option>
+<option value=">" ${node.config[key]=='>'?'selected':''}>Greater Than (&gt;)</option>
+<option value="<" ${node.config[key]=='<'?'selected':''}>Less Than (&lt;)</option>
+<option value=">=" ${node.config[key]=='>='?'selected':''}>Greater or Equal (&gt;=)</option>
+<option value="<=" ${node.config[key]=='<='?'selected':''}>Less or Equal (&lt;=)</option>
+<option value="contains" ${node.config[key]=='contains'?'selected':''}>Contains</option>
+<option value="n-contains" ${node.config[key]=='n-contains'?'selected':''}>Not Contains</option>
+<option value="empty" ${node.config[key]=='empty'?'selected':''}>Is Empty</option>
+<option value="n-empty" ${node.config[key]=='n-empty'?'selected':''}>Is Not Empty</option>
 </select>`;
 } else if (key === 'method') {
 if (node.type === 'telegram') {
@@ -902,7 +849,7 @@ html += `<label>Array Variable (e.g. {{read_table_1.data}})</label><input id="cf
 let loopNodes = nodes.filter(n => n.type === 'loop' || n.type === 'loop_array');
 let opts = '<option value="">-- None (Skip) --</option>';
 loopNodes.forEach(ln => {
-    opts += `<option value="${ln.id}" ${node.config[key] === ln.id ? 'selected' : ''}>${ln.id}</option>`;
+opts += `<option value="${ln.id}" ${node.config[key] === ln.id ? 'selected' : ''}>${ln.id}</option>`;
 });
 html += `<label>Target Loop to Break</label><select id="cfg-${key}">${opts}</select>`;
 } else if (node.type === 'http' && key === 'headers') {
@@ -933,14 +880,14 @@ continue;
 let display = 'block';
 if (node.type === 'start') {
   if (node.config.mode !== 'schedule') {
-    if (['schedType', 'interval', 'cron', 'immediate', 'anchor'].includes(key)) display = 'none';
+if (['schedType', 'interval', 'cron', 'immediate', 'anchor'].includes(key)) display = 'none';
   } else {
-    // We are in Schedule mode
-    if (node.config.schedType === 'period') {
-       if (key === 'cron') display = 'none';
-    } else if (node.config.schedType === 'cron') {
-       if (['interval', 'immediate', 'anchor'].includes(key)) display = 'none';
-    }
+// We are in Schedule mode
+if (node.config.schedType === 'period') {
+   if (key === 'cron') display = 'none';
+} else if (node.config.schedType === 'cron') {
+   if (['interval', 'immediate', 'anchor'].includes(key)) display = 'none';
+}
   }
 }
 if (node.type === 'telegram') {
@@ -955,27 +902,31 @@ fields.innerHTML = html;
 function updateStartMode(id, mode) {
     const node = nodes.find(n => n.id === id);
     if (!node) return;
-    // Sync current values so we don't lose them
+    const numericKeys = ['ms','interval','count','last_run','last_finished'];
     for (let key in node.config) {
         const el = document.getElementById(`cfg-${key}`);
         if (el) {
             if (el.type === 'checkbox') node.config[key] = el.checked;
+            else if (numericKeys.includes(key)) node.config[key] = parseInt(el.value,10)||0;
             else node.config[key] = el.value;
         }
     }
     node.config.mode = mode;
-    // Re-render fields with force=true
     openConfig(node, true);
 }
 function updateTelegramFields(id, method) {
-    const node = nodes.find(n => n.id === id);
-    if (!node) return;
-    for (let key in node.config) {
-        const el = document.getElementById(`cfg-${key}`);
-        if (el) node.config[key] = el.value;
+const node = nodes.find(n => n.id === id);
+if (!node) return;
+const numericKeys = ['ms','interval','count','last_run','last_finished'];
+for (let key in node.config) {
+    const el = document.getElementById(`cfg-${key}`);
+    if (el) {
+        if (numericKeys.includes(key)) node.config[key] = parseInt(el.value,10)||0;
+        else node.config[key] = el.value;
     }
-    node.config.method = method;
-    openConfig(node, true);
+}
+node.config.method = method;
+openConfig(node, true);
 }
 const numericKeys = ['ms', 'interval', 'count', 'last_run', 'last_finished'];
 function closeConfig() {
@@ -1001,7 +952,7 @@ log(`Deleted node ${selectedNodeId}`);
 }
 async function saveFlow() {
 try {
-await fetchWithLoader(`/api/flow?name=${currentFlow}`, {
+await fetchWithLoader(`/api/flow?name=${encodeURIComponent(currentFlow)}`, {
 method: 'POST',
 body: JSON.stringify({ nodes, connections, pan: {x: panX, y: panY} })
 });
@@ -1010,14 +961,14 @@ log(`Flow ${currentFlow} saved.`);
 }
 async function deleteCurrentFlow() {
 if(!confirm(`Delete flow "${currentFlow}"?`)) return;
-await fetchWithLoader(`/api/flow?name=${currentFlow}`, { method: 'DELETE' });
+await fetchWithLoader(`/api/flow?name=${encodeURIComponent(currentFlow)}`, { method: 'DELETE' });
 currentFlow = "default";
 await refreshFlowList();
 await openFlow(currentFlow);
 }
 async function runFlow() {
 log(`Triggering flow ${currentFlow}...`);
-await fetchWithLoader(`/api/run?name=${currentFlow}`, { method: 'POST' });
+await fetchWithLoader(`/api/run?name=${encodeURIComponent(currentFlow)}`, { method: 'POST' });
 }
 async function stopFlow() {
 log("Sending stop request...");
@@ -1042,10 +993,10 @@ body: JSON.stringify({ ssid, pass })
 alert("Settings saved. Device will reboot now.");
 setTimeout(() => location.reload(), 2000);
 }
-let otaFirmwareUrl = '';
+let tunnelEnabledGlobal = false;
 let tunnelHostGlobal = "domain.com";
-let tunnelPortGlobal = 9000;
-let tunnelProtocolGlobal = "http";
+let tunnelPortGlobal = 443;
+let tunnelProtocolGlobal = "wss";
 async function initTunnelGlobals() {
 try {
 const res = await fetchWithLoader('/api/tunnel/config');
@@ -1077,81 +1028,6 @@ body: JSON.stringify({ enabled, protocol, host, port })
 log(`Tunnel settings saved. Enabled: ${enabled}`);
 document.getElementById('tunnel-panel').classList.remove('open');
 initTunnelGlobals(); // Refresh globals
-}
-async function openOtaPanel() {
-if (isAnyModalOpen()) return;
-document.getElementById('ota-update-section').style.display = 'none';
-document.getElementById('ota-status').innerText = '';
-try {
-const res = await fetchWithLoader('/api/ota/config');
-const data = await res.json();
-document.getElementById('ota-url').value = data.url || '';
-document.getElementById('ota-current-ver').innerText = data.version || '-';
-} catch(e) {}
-document.getElementById('ota-panel').classList.add('open');
-}
-async function saveOtaUrl() {
-const url = document.getElementById('ota-url').value.trim();
-await fetchWithLoader('/api/ota/config', {
-method: 'POST',
-body: JSON.stringify({ url })
-});
-log('OTA URL saved: ' + url);
-document.getElementById('ota-status').innerText = 'URL saved.';
-}
-async function checkOta() {
-const statusEl = document.getElementById('ota-status');
-statusEl.innerHTML = '<div class="spinner"></div> Checking...';
-document.getElementById('ota-update-section').style.display = 'none';
-try {
-const res = await fetchWithLoader('/api/ota/check');
-const data = await res.json();
-if (data.status === 'error') {
-statusEl.innerText = '🗙 ' + data.message;
-return;
-}
-statusEl.innerText = `Current: ${data.current} | Remote: ${data.remote}`;
-if (data.updateAvailable) {
-document.getElementById('ota-remote-ver').innerText = data.remote;
-document.getElementById('ota-update-section').style.display = 'block';
-otaFirmwareUrl = data.firmwareUrl;
-log('Update available: ' + data.remote);
-} else {
-statusEl.innerText = '🗹 Firmware is up to date (' + data.current + ')';
-log('Firmware is up to date.');
-}
-} catch(e) {
-statusEl.innerText = '🗙 Connection error';
-}
-}
-async function performOta() {
-if (!otaFirmwareUrl) return;
-const btn = document.getElementById('ota-update-btn');
-btn.disabled = true;
-btn.innerText = 'Updating...';
-document.getElementById('ota-status').innerHTML = '<div class="spinner"></div> ⇘ Downloading firmware...';
-log('Starting OTA update from: ' + otaFirmwareUrl);
-try {
-const res = await fetchWithLoader('/api/ota/update', {
-method: 'POST',
-body: JSON.stringify({ url: otaFirmwareUrl })
-});
-const data = await res.json();
-if (data.status === 'ok') {
-document.getElementById('ota-status').innerText = '🗹 ' + data.message;
-log('OTA update successful! Rebooting...');
-setTimeout(() => location.reload(), 5000);
-} else {
-document.getElementById('ota-status').innerText = '🗙 ' + data.message;
-log('OTA failed: ' + data.message);
-btn.disabled = false;
-btn.innerText = 'Update Now';
-}
-} catch(e) {
-document.getElementById('ota-status').innerText = '🗙 Connection lost (device may be rebooting)';
-log('Connection lost during OTA — device may be rebooting.');
-setTimeout(() => location.reload(), 10000);
-}
 }
 initTunnelGlobals().then(() => init());
 </script>
