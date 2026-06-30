@@ -334,9 +334,9 @@ const list = await res.json();
 let html = '';
 list.forEach(t => {
 html += `<div class="flow-mgmt-item">
-<span onclick="viewTableData('${t.name}')">🗏 ${t.name} <small>(${(t.size/1024).toFixed(1)}kb)</small></span>
+<span onclick="viewTableData('${jsEscape(t.name)}')">🗏 ${escapeHtml(t.name)} <small>(${(t.size/1024).toFixed(1)}kb)</small></span>
 <div style="display:flex; gap:5px">
-<button class="btn-danger" style="padding:4px 8px; font-size:0.7rem; background:#da3633" onclick="deleteTable('${t.name}')">Del</button>
+<button class="btn-danger" style="padding:4px 8px; font-size:0.7rem; background:#da3633" onclick="deleteTable('${jsEscape(t.name)}')">Del</button>
 </div></div>`;
 });
 document.getElementById('tables-list').innerHTML = html || '<div style="color:#8b949e; font-size:0.8rem; text-align:center">No tables</div>';
@@ -351,8 +351,8 @@ document.getElementById('new-table-name').value = '';
 await loadTablesList();
 }
 async function deleteTable(name) {
-if (!confirm(`Delete table ${name}? All data will be lost.`)) return;
-await fetchWithLoader(`/api/table?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+ if (!confirm(`Delete table ${escapeHtml(name)}? All data will be lost.`)) return;
+ await fetchWithLoader(`/api/table?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
 await loadTablesList();
 }
 async function viewTableData(name) {
@@ -577,8 +577,8 @@ if (type === 'delay') return { ms: 1000 };
 if (type === 'condition') return { value1: '', op: '==', value2: '' };
 if (type === 'transform') return { script: 'SET output = {{http_1.status}} + 10' };
 if (type === 'telegram') return { token: 'TOKEN', method: 'sendMessage', chat_id: 'ID', text: 'Hello' };
-if (type === 'loop_array') return { };
-if (type === 'break_loop') return { };
+  if (type === 'loop_array') return { array: '' };
+  if (type === 'break_loop') return { loop_id: '' };
 return {};
 }
 function getNodeHelp(t){return{start:'◈ Trigger: manual, schedule (interval/cron), or webhook',http:'⇄ HTTP GET/POST/PUT/DELETE with variables',condition:'⎇ Compare values, branch true/false',delay:'⏱ Pause N ms',transform:'ƒ Math with SET key=expr',loop:'⟳ Repeat N times, body/done ports',telegram:'✉ sendMessage/sendPhoto',read_table:'⇱ Load JSON from /tables/',write_table:'⇲ Append/overwrite JSON to table',loop_array:'⊟ Iterate array from previous node',break_loop:'⎋ Exit current loop'}[t]||'';}
