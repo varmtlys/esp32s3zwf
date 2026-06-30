@@ -81,7 +81,7 @@ void setupRoutes() {
   });
 
   server.on("/api/flow", HTTP_GET, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") name = "default";
     if (loadFlow(name)) {
       String out = cSerialize(flowDoc);
@@ -183,7 +183,7 @@ void setupRoutes() {
   });
 
   server.on("/api/table/data", HTTP_GET, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") { server.send(400, "text/plain", "Missing name"); return; }
     String path = "/tables/" + name + ".json";
     String out = "[]";
@@ -199,7 +199,7 @@ void setupRoutes() {
   });
 
   server.on("/api/run", HTTP_POST, []() {
-    String name = server.arg("name");
+    String name = sanitizeName(server.arg("name"));
     if(name == "") name = "default";
     if (loadFlow(name)) {
       stopExecution = false;
