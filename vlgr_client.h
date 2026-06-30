@@ -160,14 +160,19 @@ void vlgrEvent(WStype_t type, uint8_t* payload, size_t length) {
 
 void vlgrConnect() {
   if (!tunnelEnabled || WiFi.status() != WL_CONNECTED) return;
-  if (vlgrWS.isConnected()) { vlgrWS.loop(); return; }
+  vlgrWS.loop();
+  if (vlgrWS.isConnected()) return;
+
+  static unsigned long lastConnectAttempt = 0;
+  if (millis() - lastConnectAttempt < 5000) return;
+  lastConnectAttempt = millis();
 
   String proto = "wss://";
   if (tunnelProtocol == "ws" || tunnelProtocol == "http") proto = "ws://";
   String addr = proto + tunnelHost + ":" + String(tunnelPort) + "/";
-  vlgrWS.begin(addr, "");
-  vlgrWS.setReconnectInterval(2000);
+  vlgrWS.setReconnectInterval(5000);
   vlgrWS.onEvent(vlgrEvent);
+  vlgrWS.begin(addr, "");
 
   uint8_t authPayload[32] = {0};
   strncpy((char*)authPayload, "vlgr-token", 31);

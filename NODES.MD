@@ -38,8 +38,8 @@ The flow entry point. Each flow can have one start node.
   - **Type: Period**: Runs every X seconds.
     - `Interval`: Time in seconds.
     - `Immediate`: If true, runs as soon as the device boots/activates.
-    - `Anchor`: `Start` (interval from flow start) or `End` (interval from flow finish).
-  - **Type: Cron**: Runs according to a 5-field Cron expression (minute hour day month weekday). Supports `*` wildcards and comma-separated lists (`1,5,30`). Does NOT support step values (`*/5`), ranges (`1-5`), or symbolic names. Example: `0 8 * * 1` (every Monday at 08:00).
+    - `Anchor`: `start` (interval from flow start) or `end` (interval from flow finish).
+  - **Type: Cron**: Runs according to a 5-field Cron expression (minute hour day month weekday). Supports `*` wildcards and single integer values. Does NOT support step values (`*/5`), ranges (`1-5`), comma-separated lists, or symbolic names. Example: `0 8 * * 1` (every Monday at 08:00).
 - **Webhook**: Waits for an external HTTP request.
   - **Path**: Custom relative path (e.g., `my/trigger`). URL becomes `https://yourdomain.com/webhook/my/trigger`.
   - **Enabled**: Global switch to enable/disable the trigger.
@@ -169,4 +169,4 @@ Iterates over each item in a data array (usually retrieved from a "Read Table" n
 Immediately terminates the current active loop (the innermost loop the node is placed in) and continues execution from that loop's "Done" port.
 
 ### Configuration:
-- *No configuration required.* Automatically detects the surrounding loop context.
+- **loop_id**: Optionally specify the target loop node ID. If empty, automatically targets the innermost active loop.

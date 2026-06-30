@@ -51,10 +51,6 @@ inline bool cBool(cJSON* obj, const char* key, bool def = false) {
   if (cJSON_IsBool(i)) return cJSON_IsTrue(i);
   return def;
 }
-inline double cDbl(cJSON* obj, const char* key, double def = 0) {
-  cJSON* i = cGet(obj, key);
-  return (i && cJSON_IsNumber(i)) ? i->valuedouble : def;
-}
 inline void cSet(cJSON* obj, const char* key, const char* val) {
   cJSON_DeleteItemFromObject(obj, key);
   cJSON_AddStringToObject(obj, key, val);
