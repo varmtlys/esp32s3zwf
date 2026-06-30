@@ -9,6 +9,35 @@ struct ExecTask {
   String sourceNodeId;
 };
 
+inline String sanitizeTableName(String name) {
+  name.trim();
+  name.replace("/", "");
+  name.replace("\\", "");
+  name.replace("..", "");
+  return name;
+}
+
+inline float evaluateArithmetic(String expr) {
+  expr.trim();
+  if (expr.length() == 0) return 0;
+  for (int i = expr.length() - 1; i >= 0; i--) {
+    if (expr[i] == '+' || expr[i] == '-') {
+      float left = evaluateArithmetic(expr.substring(0, i));
+      float right = evaluateArithmetic(expr.substring(i + 1));
+      return (expr[i] == '+') ? left + right : left - right;
+    }
+  }
+  for (int i = expr.length() - 1; i >= 0; i--) {
+    if (expr[i] == '*' || expr[i] == '/') {
+      float left = evaluateArithmetic(expr.substring(0, i));
+      float right = evaluateArithmetic(expr.substring(i + 1));
+      if (right == 0) return 0;
+      return (expr[i] == '*') ? left * right : left / right;
+    }
+  }
+  return expr.toFloat();
+}
+
 void broadcastEvent(String json) {
   if (wsMutex && xSemaphoreTakeRecursive(wsMutex, portMAX_DELAY)) {
     webSocket.broadcastTXT(json);
@@ -108,6 +137,7 @@ String resolveVariables(String input, cJSON* currentContext = NULL, bool urlEnco
               }
               
               if (urlEncode) {
+                value.replace("%", "%25");
                 value.replace(" ", "%20");
                 value.replace("\n", "%0A");
                 value.replace("\r", "%0D");
@@ -116,7 +146,6 @@ String resolveVariables(String input, cJSON* currentContext = NULL, bool urlEnco
                 value.replace("?", "%3F");
                 value.replace("#", "%23");
                 value.replace("+", "%2B");
-                value.replace("%", "%25");
               }
               input = input.substring(0, start) + value + input.substring(end + 2);
               found = true;
@@ -371,19 +400,9 @@ void startFlowFromNodes(std::vector<ExecTask> queue, cJSON* currentFlowDoc, Stri
             cJSON* ctx = cGet(currentContext, nodeId.c_str());
             if (!ctx) { ctx = cJSON_CreateObject(); cJSON_AddItemToObject(currentContext, nodeId.c_str(), ctx); }
             
-            if (expr.indexOf('+') != -1) {
-              cJSON_DeleteItemFromObject(ctx, key.c_str());
-              cJSON_AddNumberToObject(ctx, key.c_str(), expr.substring(0, expr.indexOf('+')).toFloat() + expr.substring(expr.indexOf('+')+1).toFloat());
-            } else if (expr.indexOf('-') != -1) {
-              cJSON_DeleteItemFromObject(ctx, key.c_str());
-              cJSON_AddNumberToObject(ctx, key.c_str(), expr.substring(0, expr.indexOf('-')).toFloat() - expr.substring(expr.indexOf('-')+1).toFloat());
-            } else if (expr.indexOf('*') != -1) {
-              cJSON_DeleteItemFromObject(ctx, key.c_str());
-              cJSON_AddNumberToObject(ctx, key.c_str(), expr.substring(0, expr.indexOf('*')).toFloat() * expr.substring(expr.indexOf('*')+1).toFloat());
-            } else if (expr.indexOf('/') != -1) {
-              float v2 = expr.substring(expr.indexOf('/')+1).toFloat();
-              cJSON_DeleteItemFromObject(ctx, key.c_str());
-              cJSON_AddNumberToObject(ctx, key.c_str(), (v2 != 0) ? expr.substring(0, expr.indexOf('/')).toFloat() / v2 : 0);
+            cJSON_DeleteItemFromObject(ctx, key.c_str());
+            if (expr.indexOf('+') != -1 || expr.indexOf('-') != -1 || expr.indexOf('*') != -1 || expr.indexOf('/') != -1) {
+              cJSON_AddNumberToObject(ctx, key.c_str(), evaluateArithmetic(expr));
             } else {
               cSet(ctx, key.c_str(), expr.c_str());
             }
@@ -410,10 +429,7 @@ void startFlowFromNodes(std::vector<ExecTask> queue, cJSON* currentFlowDoc, Stri
       }
     }
     else if (type == "read_table") {
-      String table = cStr(config, "table", "");
-      table.trim();
-      table.replace("/", "");
-      table.replace("..", "");
+      String table = sanitizeTableName(String(cStr(config, "table", "")));
       if (table.length() > 0) {
         String path = "/tables/" + table + ".json";
         broadcastEvent("{\"event\":\"log\",\"msg\":\"{R:" + path + "\"}");
@@ -447,10 +463,7 @@ void startFlowFromNodes(std::vector<ExecTask> queue, cJSON* currentFlowDoc, Stri
       branchToTake = "out";
     }
     else if (type == "write_table") {
-      String table = cStr(config, "table", "");
-      table.trim();
-      table.replace("/", "");
-      table.replace("..", "");
+      String table = sanitizeTableName(String(cStr(config, "table", "")));
       String mode = cStr(config, "write_mode", "append");
       String dataStr = resolveVariables(String(cStr(config, "data", "{}")), currentContext);
       broadcastEvent("{\"event\":\"log\",\"msg\":\"} W:" + table + " [" + mode + "]\"}");
@@ -475,8 +488,8 @@ void startFlowFromNodes(std::vector<ExecTask> queue, cJSON* currentFlowDoc, Stri
           
           File f = LittleFS.open(path, "w");
           if (f) {
-            char* s = cJSON_PrintUnformatted(content);
-            if (s) { f.print(s); cJSON_free(s); }
+            String s = cSerialize(content);
+            if (s.length() > 2) f.print(s);
             f.close();
           }
           cJSON_Delete(content);
@@ -666,6 +679,7 @@ void startFlowFromTrigger(cJSON* currentFlowDoc, bool isSchedule = false, String
           cJSON_AddNumberToObject(config, "last_run", (double)now_t);
           changed = true;
           
+          stopExecution = false;
           std::vector<ExecTask> q;
           q.push_back({String(cStr(node, "id")), "", ""});
           startFlowInTask(q, currentFlowDoc, flowName, NULL);
