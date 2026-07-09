@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "vlgr_client.h"
 #include "web_server.h"
+#include "test_runner.h"
 
 // Initialize globals
 WebServer server(80);
@@ -109,6 +110,8 @@ void setup() {
   });
 
   xTaskCreate(vlgrTask, "vlgrTask", 8192, NULL, 1, NULL);
+
+  initTestRunner();
 }
 
 unsigned long lastTick = 0;
@@ -143,4 +146,6 @@ void loop() {
     lastTick = millis();
     checkAndRunSchedules();
   }
+
+  checkTestCommands();
 }
