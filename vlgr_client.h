@@ -167,12 +167,11 @@ void vlgrConnect() {
   if (millis() - lastConnectAttempt < 5000) return;
   lastConnectAttempt = millis();
 
-  String proto = "wss://";
-  if (tunnelProtocol == "ws" || tunnelProtocol == "http") proto = "ws://";
-  String addr = proto + tunnelHost + ":" + String(tunnelPort) + "/";
+  bool plain = (tunnelProtocol == "ws" || tunnelProtocol == "http");
   vlgrWS.setReconnectInterval(5000);
   vlgrWS.onEvent(vlgrEvent);
-  vlgrWS.begin(addr, "");
+  if (plain) vlgrWS.begin(tunnelHost, tunnelPort, "/");
+  else vlgrWS.beginSSL(tunnelHost, tunnelPort, "/");
 
   uint8_t authPayload[32] = {0};
   strncpy((char*)authPayload, "vlgr-token", 31);
