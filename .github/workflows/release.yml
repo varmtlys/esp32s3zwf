@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install platformio
+      - run: pio test -e native_test
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Install ESP32 core and libraries
+        run: |
+          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "WebSockets"
+      - name: Compile firmware (ESP32-S3 Zero)
+        run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled" --output-dir build .
+      - name: Rename artifacts
+        run: |
+          cd build
+          mv esp32n8n.ino.bin esp32s3zwf-${GITHUB_REF_NAME}.bin
+          mv esp32n8n.ino.merged.bin esp32s3zwf-${GITHUB_REF_NAME}-full.bin
+          mv esp32n8n.ino.bootloader.bin bootloader.bin
+          mv esp32n8n.ino.partitions.bin partitions.bin
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            build/esp32s3zwf-*.bin
+            build/bootloader.bin
+            build/partitions.bin
+          body: |
+            ESP32-S3 Zero WorkFlow firmware ${{ github.ref_name }}
+
+            - `esp32s3zwf-${{ github.ref_name }}-full.bin` — flash at offset 0x0 (full image, first install)
+            - `esp32s3zwf-${{ github.ref_name }}.bin` — app only, for OTA update via web UI
