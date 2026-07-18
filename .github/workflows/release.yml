@@ -30,7 +30,7 @@ jobs:
         run: |
           mkdir esp32n8n
           cp *.ino *.h esp32n8n/
-          arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled" --output-dir build esp32n8n
+          arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled,PartitionScheme=min_spiffs" --output-dir build esp32n8n
       - name: Rename artifacts
         run: |
           cd build
