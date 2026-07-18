@@ -26,7 +26,11 @@ jobs:
           arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli lib install "WebSockets"
       - name: Compile firmware (ESP32-S3 Zero)
-        run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled" --output-dir build .
+        # arduino-cli requires the sketch dir name to match the .ino name
+        run: |
+          mkdir esp32n8n
+          cp *.ino *.h esp32n8n/
+          arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled" --output-dir build esp32n8n
       - name: Rename artifacts
         run: |
           cd build
