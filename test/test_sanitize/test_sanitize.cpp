@@ -1,17 +1,6 @@
 #include <unity.h>
 #include "test_common.h"
 
-void setUp(void) {}
-void tearDown(void) {}
-
-String sanitizeTableName(String name) {
-    name.trim();
-    name.replace("/", "");
-    name.replace("\\", "");
-    name.replace("..", "");
-    return name;
-}
-
 void test_trim_whitespace() {
     String r = sanitizeTableName("  my_table  ");
     TEST_ASSERT_EQUAL_STRING("my_table", r.c_str());

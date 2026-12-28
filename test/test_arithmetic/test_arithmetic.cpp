@@ -1,30 +1,6 @@
 #include <unity.h>
 #include "test_common.h"
 
-void setUp(void) {}
-void tearDown(void) {}
-
-float evaluateArithmetic(String expr) {
-    expr.trim();
-    if (expr.length() == 0) return 0;
-    for (int i = expr.length() - 1; i >= 0; i--) {
-        if (expr[i] == '+' || expr[i] == '-') {
-            float left = evaluateArithmetic(expr.substring(0, i));
-            float right = evaluateArithmetic(expr.substring(i + 1));
-            return (expr[i] == '+') ? left + right : left - right;
-        }
-    }
-    for (int i = expr.length() - 1; i >= 0; i--) {
-        if (expr[i] == '*' || expr[i] == '/') {
-            float left = evaluateArithmetic(expr.substring(0, i));
-            float right = evaluateArithmetic(expr.substring(i + 1));
-            if (right == 0) return 0;
-            return (expr[i] == '*') ? left * right : left / right;
-        }
-    }
-    return expr.toFloat();
-}
-
 void test_empty() {
     TEST_ASSERT_EQUAL_FLOAT(0.0f, evaluateArithmetic(""));
     TEST_ASSERT_EQUAL_FLOAT(0.0f, evaluateArithmetic("  "));
@@ -46,6 +22,25 @@ void test_left_to_right_add_sub() { TEST_ASSERT_EQUAL_FLOAT(4.0f, evaluateArithm
 void test_left_to_right_mul_div() { TEST_ASSERT_EQUAL_FLOAT(16.0f, evaluateArithmetic("8/2*4")); }
 void test_division_by_zero() { TEST_ASSERT_EQUAL_FLOAT(0.0f, evaluateArithmetic("5/0")); }
 
+void test_unary_minus() {
+    TEST_ASSERT_EQUAL_FLOAT(-6.0f, evaluateArithmetic("3 * -2"));
+    TEST_ASSERT_EQUAL_FLOAT(15.0f, evaluateArithmetic("10 - -5"));
+}
+void test_parentheses() { TEST_ASSERT_EQUAL_FLOAT(20.0f, evaluateArithmetic("(2+3)*4")); }
+void test_keeps_double_precision() { TEST_ASSERT_TRUE(evaluateArithmetic("1782000001 + 1") == 1782000002.0); }
+void test_text_is_rejected() {
+    for (const char* t : {"all-good", "https://a.b/c", "5 +", "(1", "1 2", ""}) {
+        bool ok = true;
+        evaluateArithmetic(t, &ok);
+        TEST_ASSERT_FALSE_MESSAGE(ok, t);
+    }
+}
+void test_deep_nesting_is_rejected() {
+    bool ok = true;
+    evaluateArithmetic(String(std::string(5000, '(')), &ok);
+    TEST_ASSERT_FALSE(ok);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_empty);
@@ -59,5 +54,10 @@ int main() {
     RUN_TEST(test_left_to_right_add_sub);
     RUN_TEST(test_left_to_right_mul_div);
     RUN_TEST(test_division_by_zero);
+    RUN_TEST(test_unary_minus);
+    RUN_TEST(test_parentheses);
+    RUN_TEST(test_keeps_double_precision);
+    RUN_TEST(test_text_is_rejected);
+    RUN_TEST(test_deep_nesting_is_rejected);
     return UNITY_END();
 }
