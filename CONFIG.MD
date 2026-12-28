@@ -6,7 +6,7 @@ This guide provides detailed instructions on how to configure your device and se
 
 ## Wi-Fi Configuration
 
-When the device starts and cannot find a saved network, it enters **Access Point (AP) Mode**.
+When the device starts and cannot join the saved network within 10 seconds, it enters **Access Point (AP) Mode**. While nobody is connected to this access point, it retries the saved network every 30 seconds and switches back once it succeeds.
 
 - **SSID**: `ESP32-WorkFlow-Config`
 - **Password**: `12345678`
@@ -17,6 +17,17 @@ Once connected, you can configure the settings in `wifi.json`:
 - `pass`: Your Wi-Fi password.
 
 The device will automatically restart after saving these settings to connect to your network.
+
+---
+
+## Password, Time Zone and Firmware
+
+All three are in the **Settings** panel.
+
+- **Password**: protects the editor and the whole API (user name `admin`, 8 to 64 characters). Webhooks stay open so that external services can call them. Without a password, anyone on your network can change flows and read the tokens stored in them. The connection is plain HTTP, so use a password that you do not use elsewhere.
+- **Forgotten password**: connect over USB, open the serial port at 115200 baud and send `reset-pass`.
+- **Time zone**: used by Cron schedules, in POSIX format (for example `CET-1CEST,M3.5.0,M10.5.0/3`). Pick one from the list. Default is UTC.
+- **Firmware**: upload `esp32s3zwf-<version>.bin` (not the `-full` file). Flows and settings are kept.
 
 ---
 
@@ -31,6 +42,13 @@ The ESP32 uses a **VLGR WebSocket client** to connect to a VLGR relay server dep
 - `host`: The domain or public IP of your VLGR server.
 - `port`: The port the VLGR server listens on for WebSocket connections (default: `443` for wss://).
 - `protocol`: `wss` (WebSocket over TLS, recommended) or `ws` (plain WebSocket).
+- `token`: The `-token` of your VLGR server.
+- `subdomain`: The name to request, for example `my-esp`. If empty, the server picks a random one on every connection, so the webhook address changes.
+
+### Limits
+- Only `/webhook/` addresses are reachable through the tunnel. Anything else gets a 404 on the device itself.
+- A request must fit into 15 KB including headers. A bigger one breaks the connection, which is restored in about 5 seconds.
+- The server certificate is not verified.
 
 ---
 
@@ -56,7 +74,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/opt/vlgr/vlgr-server -addr 127.0.0.1:4443 -http 127.0.0.1:8080 -domain tunnel.your-domain.com
+ExecStart=/opt/vlgr/vlgr-server -addr 127.0.0.1:4443 -http 127.0.0.1:8080 -domain tunnel.your-domain.com -token YOUR_SECRET
 Restart=always
 RestartSec=3
 
@@ -112,14 +130,16 @@ In the web UI, open **VLGR Tunnel** panel:
 - Protocol: `wss://` (secure WebSocket)
 - Host: `tunnel.your-domain.com`
 - Port: `443`
+- Token: the one from the service file
+- Subdomain: any free name, for example `my-esp`
 - Click **Save & Apply**
 
 ### How it works:
 1. **ESP32** opens a WebSocket connection to `wss://tunnel.your-domain.com:443`
 2. Caddy terminates TLS and forwards to VLGR server on `localhost:4443`
-3. VLGR server assigns a unique subdomain (e.g., `a3f8.tunnel.your-domain.com`)
+3. The device sends the token and asks for its subdomain (e.g., `my-esp.tunnel.your-domain.com`)
 4. External HTTP requests to the subdomain are proxied through the WebSocket to ESP32
-5. ESP32 processes the request via its local HTTP server (port 80) and returns the response
+5. ESP32 matches the path to an enabled webhook, queues the flow and returns `200 OK`
 
 ---
 
@@ -128,7 +148,8 @@ In the web UI, open **VLGR Tunnel** panel:
 All data is stored in the internal flash memory:
 - `/flows/` — Contains all your workflow scenarios in `.json` format.
 - `/tables/` — JSON files used for simple data storage (local database).
-- `/wifi.json`, `/tunnel.json` — System configuration files.
+- `/wifi.json`, `/tunnel.json`, `/settings.json` — System configuration files.
+- `/state.json` — Last start of schedules with a period of 10 minutes or more.
 
 > [!WARNING]
-> Clearing LittleFS during flashing will delete all your flows. Always back up your `/flows` folder via the web interface.
+> Flashing the `-full.bin` image deletes all your flows, tables and settings. To back up a flow, open `http://<device-ip>/api/flow?name=<flow>` and save the page. Updating through **Settings** keeps everything.

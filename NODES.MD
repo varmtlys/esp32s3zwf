@@ -39,10 +39,17 @@ The flow entry point. Each flow can have one start node.
     - `Interval`: Time in seconds.
     - `Immediate`: If true, runs as soon as the device boots/activates.
     - `Anchor`: `start` (interval from flow start) or `end` (interval from flow finish).
-  - **Type: Cron**: Runs according to a 5-field Cron expression (minute hour day month weekday). Supports `*` wildcards and single integer values. Does NOT support step values (`*/5`), ranges (`1-5`), comma-separated lists, or symbolic names. Example: `0 8 * * 1` (every Monday at 08:00).
+  - **Type: Cron**: Runs according to a 5-field Cron expression (minute hour day month weekday). Supports `*`, numbers, lists (`0,30`), ranges (`1-5`) and steps (`*/5`, `0-30/10`); Sunday is `0` or `7`. Names (`MON`, `JAN`) are not supported. If both day and weekday are set, either match is enough, as in standard cron. The time zone is set in **Settings** (default UTC). Example: `0 8 * * 1-5` (weekdays at 08:00).
+  - A run is skipped while the previous scheduled run of the same flow is still active.
 - **Webhook**: Waits for an external HTTP request.
   - **Path**: Custom relative path (e.g., `my/trigger`). URL becomes `https://yourdomain.com/webhook/my/trigger`.
-  - **Enabled**: Global switch to enable/disable the trigger.
+  - If the path is empty, the node ID is used: `/webhook/start_abc12`.
+  - The body is available as `{{start_id.body}}` and, if it is valid JSON, `{{start_id.json.field}}`.
+
+Schedules and webhooks work only while the flow is switched **ON** in the flow list.
+
+### Output Context:
+- `last_run`: Unix time of this run.
 
 ---
 
@@ -53,12 +60,14 @@ Performs an outgoing HTTP request to any external API.
 - **URL**: Web address (supports variables).
 - **Method**: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`.
 - **Headers**: Key: Value pairs, one per line.
-- **Body**: Payload for POST/PUT requests (string or JSON).
+- **Body**: Payload for POST/PUT requests (string or JSON). In a JSON body, put text variables in quotes: `{"text": "{{webhook_1.body}}"}`; special characters are escaped for you.
 
 ### Output Context:
 - `status`: HTTP response code (e.g., `200`).
 - `data`: Raw response body as a string.
-- `json`: Parsed JSON object (if response is valid JSON).
+- `json`: Parsed JSON object (if response is valid JSON); `data` is not set in this case. A response longer than 5000 characters is cut and stays in `data` as text.
+
+HTTPS certificates are not verified.
 
 ---
 
@@ -105,10 +114,13 @@ Allows basic data manipulation and calculations using a simple script engine.
 **Example**:
 ```text
 SET total_temp = {{sensor_1.json.t1}} + {{sensor_1.json.t2}}
-SET average = {{total_temp}} / 2
+SET average = {{transform_1.total_temp}} / 2
+SET label = "2026-12-27"
 ```
 
-**Supported Operations**: `+`, `-`, `*`, `/`.
+**Supported Operations**: `+`, `-`, `*`, `/`, parentheses. `transform_1` here is the ID of this Transform node: results of earlier lines are read the same way as from any other node.
+
+An expression that is not valid arithmetic is stored as text. Quotes always mean text. Values inserted from variables are never calculated on their own: a date like `2026-12-27` stays a date.
 
 ---
 
@@ -145,7 +157,7 @@ Appends or overwrites data in a local JSON table.
 ### Configuration:
 - **Table**: The name of the table to write to (e.g., `history`).
 - **Mode**: Either "Append" (add new row) or "Overwrite" (replace all data).
-- **Data**: The JSON object to write. Supports variables inside the JSON (e.g. `{"val": {{node_1.value}}}`).
+- **Data**: The JSON object to write. Supports variables inside the JSON: numbers and objects without quotes, text in quotes (e.g. `{"val": {{node_1.value}}, "name": "{{node_1.name}}"}`).
 
 ---
 
