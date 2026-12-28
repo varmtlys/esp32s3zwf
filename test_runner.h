@@ -4,6 +4,7 @@
 #include "config.h"
 #include "engine.h"
 #include <Arduino.h>
+#include <base64.h>
 
 static int tr_passed = 0;
 static int tr_failed = 0;
@@ -60,6 +61,7 @@ static void tr_unit_tests() {
   TR_CHECK("cron_mismatch", !cronMatch("1 12 15 6 2", &t), "mismatch minute");
   t.tm_wday = 0;
   TR_CHECK("cron_sunday7", cronMatch("0 12 * * 7", &t), "7 maps to Sunday(0)");
+  TR_CHECK("cron_step", cronMatch("*/5 12 * * *", &t) && !cronMatch("7/5 12 * * *", &t), "steps");
 
   tr_suite_end("unit");
 }
@@ -141,7 +143,8 @@ static void tr_http_task(void* param) {
   HttpTestParams* p = (HttpTestParams*)param;
   WiFiClient c;
   if (c.connect("127.0.0.1", 80)) {
-    String req = String(p->method) + " " + p->path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    String req = String(p->method) + " " + p->path + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                 "Authorization: Basic " + base64::encode("admin:" + adminPass) + "\r\nConnection: close\r\n\r\n";
     c.print(req);
     c.flush();
     unsigned long start = millis();
@@ -187,7 +190,8 @@ static void tr_http_tests() {
   tr_http_one("http_root", "GET", "/", 200);
   tr_http_one("http_status", "GET", "/api/status", 200);
   tr_http_one("http_tunnel_cfg", "GET", "/api/tunnel/config", 200);
-  tr_http_one("http_404", "GET", "/nonexistent_path_xyz", 404);
+  tr_http_one("http_404", "GET", "/nonexistent_path_xyz", apMode ? 302 : 404);
+  tr_http_one("http_webhook_404", "GET", "/webhook/nonexistent_path_xyz", 404);
 
   tr_suite_end("http");
 }
@@ -197,7 +201,7 @@ static void tr_tunnel_tests() {
 
   TR_CHECK("tunnel_host_set", tunnelHost.length() > 0 && tunnelHost != "", ("host: " + tunnelHost).c_str());
   TR_CHECK("tunnel_port_valid", tunnelPort > 0 && tunnelPort < 65536, ("port: " + String(tunnelPort)).c_str());
-  bool protoOk = (tunnelProtocol == "http" || tunnelProtocol == "https" || tunnelProtocol == "ws" || tunnelProtocol == "wss");
+  bool protoOk = (tunnelProtocol == "ws" || tunnelProtocol == "wss");
   TR_CHECK("tunnel_proto_valid", protoOk, ("proto: " + tunnelProtocol).c_str());
 
   Serial.print("{\"test\":\"tunnel_ready\",\"status\":\"info\",\"msg\":\"");
@@ -223,7 +227,7 @@ void initTestRunner() {
 }
 
 void checkTestCommands() {
-  if (!Serial.available()) return;
+  if (Serial.available() <= 0) return;  // -1 when the port is not open
   String cmd = Serial.readStringUntil('\n');
   cmd.trim();
   if      (cmd == "test" || cmd == "test all")   tr_all_tests();
@@ -232,8 +236,12 @@ void checkTestCommands() {
   else if (cmd == "test sys")                    tr_sys_tests();
   else if (cmd == "test http")                   tr_http_tests();
   else if (cmd == "test tunnel")                 tr_tunnel_tests();
+  else if (cmd == "reset-pass") {  // needs physical access: the way back in after a forgotten password
+    adminPass = "";
+    Serial.println(saveSettings() ? "Password removed" : "Write failed");
+  }
   else if (cmd == "test help" || cmd == "help") {
-    Serial.println("test | test unit | test fs | test sys | test http | test tunnel");
+    Serial.println("test | test unit | test fs | test sys | test http | test tunnel | reset-pass");
   }
 }
 

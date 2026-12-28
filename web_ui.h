@@ -3,8 +3,7 @@
 
 #include <Arduino.h>
 
-const char INDEX_HTML[] PROGMEM = R"rawliteral(
-<!DOCTYPE html>
+const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -57,7 +56,7 @@ position: absolute; cursor: crosshair; z-index: 5;
 .port.in { left: -6px; top: 14px; }
 .port.out { right: -6px; top: 14px; }
 .port-label { position: absolute; font-size: 0.6rem; color: #8b949e; top: -14px; left: 10px; }
-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+svg { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; overflow: visible; }
 path { stroke: #8b949e; stroke-width: 1.3; fill: none; opacity: 0.6; }
 path.selected { stroke: var(--accent); opacity: 1; }
 .config-overlay {
@@ -88,11 +87,9 @@ background: rgba(0,0,0,0.9); border-top: 1px solid var(--node-border);
 padding: 10px; font-family: monospace; font-size: 0.7rem;
 overflow-y: auto; color: #7ee787; z-index: 5;
 }
-#wifi-warning {
-position: fixed; top: 0; left: 250px; right: 0; background: #da3633;
-color: white; padding: 10px; text-align: center; font-weight: bold;
-z-index: 1000; display: none;
-}
+#warnings { position: fixed; top: 36px; left: 291px; right: 0; z-index: 9; font-size: 0.8rem; text-align: center; }
+#warnings div { background: #da3633; color: white; padding: 6px; display: none; }
+#warnings a { color: white; }
 .node.executing {
 border-color: #f1e05a !important;
 box-shadow: 0 0 15px rgba(241, 224, 90, 0.5);
@@ -209,7 +206,8 @@ margin-bottom: 12px;
 </div>
 <div id="flow-mgmt-list" style="overflow-y:auto; max-height:250px"></div>
 <hr style="border:0; border-top:1px solid var(--node-border); margin:10px 0">
-<button class="btn-secondary" style="background:#4f46e5" onclick="openWifiConfig()">⚙ WiFi</button>
+<button class="btn-secondary" onclick="openSettings()">⚙ Settings</button>
+<button class="btn-secondary" style="margin-top:5px; background:#4f46e5" onclick="openWifiConfig()">🖧 WiFi</button>
 <button class="btn-secondary" style="margin-top:5px" onclick="openTunnelPanel()">↩ VLGR Tunnel</button>
 <button class="btn-secondary" style="margin-top:5px; background:var(--table); color:#000" onclick="openTablesPanel()">🗐 Tables</button>
 </div>
@@ -237,7 +235,10 @@ margin-bottom: 12px;
 <div class="stat-badge" title="Total System Uptime"><span id="stat-uptime">-</span>s</div>
 </div>
 </div>
-<div id="wifi-warning">⚠ Running in AP Mode. Please <a href="#" onclick="openWifiConfig()" style="color:white; text-decoration:underline">configure WiFi</a> to enable Internet access.</div>
+<div id="warnings">
+<div id="wifi-warning">⚠ Setup mode, no Internet access. <a href="#" onclick="openWifiConfig()">Configure WiFi</a></div>
+<div id="pass-warning">⚠ Anyone on this network can change flows and read their tokens. <a href="#" onclick="openSettings()">Set a password</a></div>
+</div>
 <div id="canvas">
 <div id="canvas-inner" style="position:absolute; top:0; left:0; width:0; height:0; overflow:visible">
 <svg id="svg-connections" style="overflow:visible"></svg>
@@ -259,11 +260,45 @@ margin-bottom: 12px;
 <label>SSID</label>
 <input id="wifi-ssid" placeholder="Network Name">
 <label>Password</label>
-<input id="wifi-pass" type="password" placeholder="Password">
+<input id="wifi-pass" type="password" placeholder="Leave empty to keep the current one" autocomplete="new-password">
 <div class="actions">
 <button class="btn-primary" onclick="saveWifi()">Save & Reboot</button>
 <button class="btn-secondary" onclick="document.getElementById('wifi-panel').classList.remove('open')">Cancel</button>
 </div>
+</div>
+<div id="settings-panel" class="config-overlay" style="z-index:101">
+<h3>Settings</h3>
+<label>Password (user name: admin)</label>
+<input id="set-pass" type="password" placeholder="" autocomplete="new-password">
+<label id="set-nopass-row"><input type="checkbox" id="set-nopass" style="width:auto"> Remove the password</label>
+<label>Time zone for schedules (POSIX format)</label>
+<input id="set-tz" list="tz-list" placeholder="UTC0">
+<datalist id="tz-list">
+<option value="UTC0">UTC</option>
+<option value="GMT0BST,M3.5.0/1,M10.5.0">London</option>
+<option value="CET-1CEST,M3.5.0,M10.5.0/3">Berlin, Paris, Rome</option>
+<option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Kyiv, Helsinki</option>
+<option value="MSK-3">Moscow</option>
+<option value="<+04>-4">Samara, Dubai</option>
+<option value="<+05>-5">Yekaterinburg, Almaty</option>
+<option value="<+06>-6">Omsk</option>
+<option value="<+07>-7">Novosibirsk, Bangkok</option>
+<option value="<+08>-8">Irkutsk, Singapore</option>
+<option value="<+09>-9">Yakutsk</option>
+<option value="<+10>-10">Vladivostok</option>
+<option value="IST-5:30">India</option>
+<option value="JST-9">Tokyo</option>
+<option value="EST5EDT,M3.2.0,M11.1.0">New York</option>
+<option value="CST6CDT,M3.2.0,M11.1.0">Chicago</option>
+<option value="PST8PDT,M3.2.0,M11.1.0">Los Angeles</option>
+</datalist>
+<div class="actions"><button class="btn-primary" onclick="saveSettings()">Save</button></div>
+<h3 style="margin-top:20px">Firmware <span id="fw-version" style="color:#8b949e"></span></h3>
+<label>esp32s3zwf-vX.Y.Z.bin (not the -full one). Flows and settings are kept.</label>
+<input id="ota-file" type="file" accept=".bin">
+<div class="actions">
+<button class="btn-secondary" id="ota-btn" onclick="uploadFirmware()">Update firmware</button>
+<button class="btn-secondary" onclick="document.getElementById('settings-panel').classList.remove('open')">Close</button>
 </div>
 </div>
 
@@ -284,7 +319,7 @@ margin-bottom: 12px;
 <div id="tunnel-panel" class="config-overlay" style="z-index:101; width:500px; max-height:80vh; overflow-y:auto">
 <h3>VLGR Tunnel</h3>
 <div class="help-box">
-Connects to a VLGR relay server via WebSocket to expose local webhooks to the internet.<br>
+Makes webhooks reachable from the internet through a VLGR relay server. Only /webhook/ addresses go through, never this editor.<br>
 <small>VLGR server: github.com/varmtlys/vlgr</small>
 </div>
 <label><input type="checkbox" id="tunnel-enabled" style="width:auto; margin-bottom:10px"> Enable VLGR Tunnel</label>
@@ -297,15 +332,28 @@ Connects to a VLGR relay server via WebSocket to expose local webhooks to the in
 <input id="tunnel-host" placeholder="domain.com">
 <label>Port (443 for wss://)</label>
 <input id="tunnel-port" type="number" placeholder="443">
+<label>Token</label>
+<input id="tunnel-token" type="password" autocomplete="new-password">
+<label>Subdomain (empty: the server picks a random one on every connection)</label>
+<input id="tunnel-subdomain" placeholder="my-esp">
+<label id="tunnel-state"></label>
 <div class="actions">
 <button class="btn-primary" onclick="saveTunnelConfig()">Save &amp; Apply</button>
 <button class="btn-secondary" onclick="document.getElementById('tunnel-panel').classList.remove('open')">Cancel</button>
 </div>
 </div>
-</div>
 <script>
 
-function copyToClipboard(t,e){navigator.clipboard.writeText(t).catch(()=>{})}
+// navigator.clipboard needs https, which the device does not have
+function copyToClipboard(t) {
+const el = document.createElement('textarea');
+el.value = t;
+document.body.appendChild(el);
+el.select();
+const ok = document.execCommand('copy');
+el.remove();
+log(ok ? 'Copied.' : '⚠ Copying is blocked by the browser.');
+}
 function isAnyModalOpen() {
   return !!document.querySelector('.config-overlay.open')
 }
@@ -313,12 +361,22 @@ async function fetchWithLoader(url, options = {}) {
   const loader = document.getElementById('loader');
   if(loader) loader.style.display = 'flex';
   try {
-const res = await window.fetch(url, options);
-return res;
-  } catch(e) { throw e; }
-  finally {
+return await window.fetch(url, options);
+  } finally {
 if(loader) loader.style.display = 'none';
   }
+}
+// Sends a change to the device. Logs and shows the reason when it was refused.
+async function send(url, options = { method: 'POST' }) {
+  let error;
+  try {
+const res = await fetchWithLoader(url, options);
+if (res.ok) return true;
+error = await res.text() || `HTTP ${res.status}`;
+  } catch(e) { error = 'device is not responding'; }
+  log(`⚠ ${error}`);
+  alert(error);
+  return false;
 }
 // --- Tables Management ---
 async function openTablesPanel() {
@@ -334,9 +392,9 @@ const list = await res.json();
 let html = '';
 list.forEach(t => {
 html += `<div class="flow-mgmt-item">
-<span onclick="viewTableData('${jsEscape(t.name)}')">🗏 ${escapeHtml(t.name)} <small>(${(t.size/1024).toFixed(1)}kb)</small></span>
+<span onclick="viewTableData(${jsArg(t.name)})">🗏 ${escapeHtml(t.name)} <small>(${(t.size/1024).toFixed(1)}kb)</small></span>
 <div style="display:flex; gap:5px">
-<button class="btn-danger" style="padding:4px 8px; font-size:0.7rem; background:#da3633" onclick="deleteTable('${jsEscape(t.name)}')">Del</button>
+<button class="btn-danger" style="padding:4px 8px; font-size:0.7rem; background:#da3633" onclick="deleteTable(${jsArg(t.name)})">Del</button>
 </div></div>`;
 });
 document.getElementById('tables-list').innerHTML = html || '<div style="color:#8b949e; font-size:0.8rem; text-align:center">No tables</div>';
@@ -346,13 +404,13 @@ document.getElementById('table-data-view').value = '';
 async function createTable() {
 const val = document.getElementById('new-table-name').value.trim();
 if (!val) return;
-await fetchWithLoader(`/api/table?name=${encodeURIComponent(val)}`, { method: 'POST' });
+if (!await send(`/api/table?name=${encodeURIComponent(val)}`)) return;
 document.getElementById('new-table-name').value = '';
 await loadTablesList();
 }
 async function deleteTable(name) {
- if (!confirm(`Delete table ${escapeHtml(name)}? All data will be lost.`)) return;
- await fetchWithLoader(`/api/table?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+ if (!confirm(`Delete table ${name}? All data will be lost.`)) return;
+ await send(`/api/table?name=${encodeURIComponent(name)}`, { method: 'DELETE' });
 await loadTablesList();
 }
 async function viewTableData(name) {
@@ -364,7 +422,9 @@ document.getElementById('table-data-view').value = JSON.stringify(data, null, 2)
 }
 let flowList = [];
 let currentFlow = "default";
-let wifiData = { ssid: '', pass: '' };
+let loaded = false;  // only a flow that was read completely may be saved back
+let dirty = false;
+let wifiData = { ssid: '' };
 let nodes = [];
 let connections = [];
 let selectedNodeId = null;
@@ -393,18 +453,24 @@ async function init() {
 try {
 const wifiStatus = await fetchWithLoader('/api/status');
 const status = await wifiStatus.json();
-wifiData = { ssid: status.ssid, pass: '' };
-if(status.apMode) {
-document.getElementById('wifi-warning').style.display = 'block';
-}
+wifiData = { ssid: status.ssid };
+wsToken = status.wsToken;
+document.getElementById('fw-version').innerText = status.version;
+if (!status.hasPass) document.getElementById('pass-warning').style.display = 'block';
+if (status.apMode) document.getElementById('wifi-warning').style.display = 'block';
 await refreshFlowList();
 await openFlow(currentFlow);
 initWebSocket();
-} catch(e) { log("Initialization failed."); }
+} catch(e) { log("⚠ The device is not responding, reload the page."); }
 }
-let ws;
+let ws, wsToken;
+async function reconnect() {
+// The token changes when the device restarts
+try { wsToken = (await (await window.fetch('/api/status')).json()).wsToken; } catch(e) {}
+initWebSocket();
+}
 function initWebSocket() {
-ws = new WebSocket(`ws://${window.location.host}:81`);
+ws = new WebSocket(`ws://${window.location.hostname}:81/?t=${wsToken}`);
 ws.onmessage = (e) => {
 try {
 const data = JSON.parse(e.data);
@@ -431,7 +497,7 @@ if(data.temp) document.getElementById('stat-temp').innerText = data.temp;
 }
 if (data.event === 'executing') {
 document.querySelectorAll('.node').forEach(n => n.classList.remove('executing'));
-const el = document.querySelector(`.node[data-id="${data.nodeId}"]`);
+const el = document.querySelector(`.node[data-id="${CSS.escape(data.nodeId)}"]`);
 if (el) {
 el.classList.add('executing');
 if (data.current) {
@@ -448,18 +514,20 @@ document.querySelectorAll('.node').forEach(n => n.classList.remove('executing'))
 document.querySelectorAll('.loop-counter').forEach(el => el.innerText = '');
 }, 500);
 }
+if (data.event === 'tunnel') tunnel.url = data.url;
 if (data.event === 'log') {
   log(data.msg);
 }
 } catch(err) { /* ignore malformed messages */ }
 };
 ws.onerror = () => {};
-ws.onclose = () => setTimeout(initWebSocket, 2000);
+ws.onclose = () => setTimeout(reconnect, 2000);
 }
 async function refreshFlowList() {
 const res = await fetchWithLoader('/api/flows');
 const data = await res.json();
 flowList = data;
+if(!flowList.find(f => f.name === currentFlow) && flowList.length > 0 && !loaded) currentFlow = flowList[0].name;
 const display = document.getElementById('current-flow-display');
 if(display) display.innerText = currentFlow;
 const list = document.getElementById('flow-mgmt-list');
@@ -468,52 +536,65 @@ list.innerHTML = flowList.map(f => {
 const safe = escapeHtml(f.name);
 return `
 <div class="flow-mgmt-item ${f.name.trim() === currentFlow.trim() ? 'active' : ''}">
-<span onclick="openFlow('${jsEscape(f.name)}')">${safe}</span>
-<div class="toggle ${f.enabled?'':'off'}" onclick="toggleFlowEnabled('${jsEscape(f.name)}', ${!f.enabled})">
+<span onclick="openFlow(${jsArg(f.name)})">${safe}</span>
+<div class="toggle ${f.enabled?'':'off'}" onclick="toggleFlowEnabled(${jsArg(f.name)}, ${!f.enabled})">
 ${f.enabled?'ON':'OFF'}
 </div>
 </div>`;
 }).join('');
 }
-if(!flowList.find(f => f.name === currentFlow) && flowList.length > 0) currentFlow = flowList[0].name;
 }
 async function toggleFlowEnabled(name, status) {
-await fetchWithLoader(`/api/flow/status?name=${encodeURIComponent(name)}&enabled=${status}`, { method: 'POST' });
+if (await send(`/api/flow/status?name=${encodeURIComponent(name)}&enabled=${status}`)) {
 log(`Flow ${name} ${status ? 'enabled' : 'disabled'}`);
+// Otherwise the next save from this page would switch it back
+const start = nodes.find(n => n.type === 'start');
+if (name === currentFlow && start) start.config.enabled = status;
+}
 refreshFlowList();
 }
+// Fills in options that older versions did not store
+function normalizeNode(n) { n.config = { ...getDefaultConfig(n.type), ...n.config }; return n; }
 async function openFlow(name) {
+if (dirty && !confirm(`Discard unsaved changes in "${currentFlow}"?`)) return;
 currentFlow = name;
+nodes = []; connections = []; panX = 0; panY = 0;
+loaded = false; dirty = false; selectedNodeId = null;
+updatePan(); render();
 log(`Opening flow: ${name}`);
 refreshFlowList(); // Update UI highlighting immediately
+let data;
 try {
 const res = await fetchWithLoader(`/api/flow?name=${encodeURIComponent(name)}`);
-const data = await res.json();
-nodes = data.nodes || [];
-connections = data.connections || [];
-if(data.pan) { panX = data.pan.x || 0; panY = data.pan.y || 0; } else { panX = 0; panY = 0; }
-updatePan();
-nodes.forEach(n => {
-  if (n.type === 'start' && n.config) {
-if (!n.config.schedType) n.config.schedType = 'period';
-if (!n.config.cron) n.config.cron = '* * * * *';
-  }
-});
-render();
+if (res.status === 404) data = {};
+else if (!res.ok) throw new Error(`HTTP ${res.status}`);
+else data = await res.json();
 } catch(e) {
-nodes = []; connections = []; panX = 0; panY = 0; updatePan(); render();
-log("Flow is empty or new.");
+if (name === currentFlow) log(`⚠ Could not read flow ${name}. Open it again to retry; saving is disabled so it is not overwritten.`);
+return;
 }
+if (name !== currentFlow) return; // another flow was opened meanwhile
+nodes = (data.nodes || []).map(normalizeNode);
+connections = data.connections || [];
+if(data.pan) { panX = data.pan.x || 0; panY = data.pan.y || 0; }
+loaded = true;
+updatePan();
+render();
 }
 async function createFlow() {
 const name = document.getElementById('new-flow-name').value.trim();
 if(!name) return;
+if (/[\/\\]|\.\./.test(name)) return alert('A flow name cannot contain / \\ or ..');
+if (flowList.some(f => f.name === name)) return alert(`Flow "${name}" already exists`);
+if (dirty && !confirm(`Discard unsaved changes in "${currentFlow}"?`)) return;
 currentFlow = name;
-nodes = []; connections = [];
+nodes = []; connections = []; panX = 0; panY = 0;
+loaded = true;
+updatePan();
+render();
 document.getElementById('new-flow-name').value = '';
 await saveFlow();
 await refreshFlowList();
-render();
 }
 function log(msg) {
 const c = document.getElementById('console');
@@ -522,14 +603,15 @@ c.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${safe}</div>`;
 while (c.children.length > 100) c.removeChild(c.firstChild);
 c.scrollTop = c.scrollHeight;
 }
-function escapeHtml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function jsEscape(s){return s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");}
+function escapeHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+// A JS string literal for use inside an onclick="..." attribute
+function jsArg(s){return escapeHtml(JSON.stringify(String(s)));}
 function reversePorts(e, id) {
 e.stopPropagation();
 const node = nodes.find(n => n.id === id);
 if (!node) return;
 node.reversed = !node.reversed;
-saveFlow();
+dirty = true;
 render();
 }
 function duplicateNode(e, id) {
@@ -546,7 +628,7 @@ config: JSON.parse(JSON.stringify(node.config))
 };
 nodes.push(newNode);
 selectedNodeId = newId;
-saveFlow();
+dirty = true;
 render();
 // Small delay to ensure render is complete
 setTimeout(() => openConfig(newNode), 50);
@@ -564,11 +646,12 @@ x: Math.round((50 + Math.random()*100) / 20) * 20,
 y: Math.round((50 + Math.random()*100) / 20) * 20,
 config: getDefaultConfig(type)
 });
+dirty = true;
 render();
 log(`Added node: ${id}`);
 }
 function getDefaultConfig(type) {
-if (type === 'start') return { mode: 'manual', schedType: 'period', interval: 60, cron: '* * * * *', enabled: false, immediate: false, anchor: 'start', last_run: 0, last_finished: 0, path: '' };
+if (type === 'start') return { mode: 'manual', schedType: 'period', interval: 60, cron: '* * * * *', enabled: false, immediate: false, anchor: 'start', path: '' };
 if (type === 'read_table') return { table: '' };
 if (type === 'write_table') return { table: '', write_mode: 'append', data: '{\n  "key": "{{node_id.property}}"\n}' };
 if (type === 'loop') return { count: 1 };
@@ -576,13 +659,12 @@ if (type === 'http') return { url: 'https://', method: 'GET', headers: '', body:
 if (type === 'delay') return { ms: 1000 };
 if (type === 'condition') return { value1: '', op: '==', value2: '' };
 if (type === 'transform') return { script: 'SET output = {{http_1.status}} + 10' };
-if (type === 'telegram') return { token: 'TOKEN', method: 'sendMessage', chat_id: 'ID', text: 'Hello' };
+if (type === 'telegram') return { token: 'TOKEN', method: 'sendMessage', chat_id: 'ID', text: 'Hello', url: '', caption: '' };
   if (type === 'loop_array') return { array: '' };
   if (type === 'break_loop') return { loop_id: '' };
 return {};
 }
 function getNodeHelp(t){return{start:'◈ Trigger: manual, schedule (interval/cron), or webhook',http:'⇄ HTTP GET/POST/PUT/DELETE with variables',condition:'⎇ Compare values, branch true/false',delay:'⏱ Pause N ms',transform:'ƒ Math with SET key=expr',loop:'⟳ Repeat N times, body/done ports',telegram:'✉ sendMessage/sendPhoto',read_table:'⇱ Load JSON from /tables/',write_table:'⇲ Append/overwrite JSON to table',loop_array:'⊟ Iterate array from previous node',break_loop:'⎋ Exit current loop'}[t]||'';}
-}
 
 function render() {
 const canvas = document.getElementById('canvas-inner');
@@ -616,62 +698,62 @@ if(node.type==='break_loop') icon='⎋';
 el.innerHTML = `
 <div class="node-header">
 <div class="node-icon" style="background:${color}"></div>
-<span>${node.id}</span>
+<span>${escapeHtml(node.id)}</span>
 </div>
-<div class="node-rev-btn" onmousedown="reversePorts(event, '${node.id}')" title="Reverse Ports">⇆</div>
-${node.type !== 'start' ? `<div class="node-clone-btn" onmousedown="duplicateNode(event, '${node.id}')" title="Clone Node">⧉</div>` : ''}
+<div class="node-rev-btn" onmousedown="reversePorts(event, ${jsArg(node.id)})" title="Reverse Ports">⇆</div>
+${node.type !== 'start' ? `<div class="node-clone-btn" onmousedown="duplicateNode(event, ${jsArg(node.id)})" title="Clone Node">⧉</div>` : ''}
 `;
 if (node.type === 'start') {
-let info = node.config.mode.toUpperCase();
-if (node.config.mode === 'schedule') info += `: ${node.config.interval}s`;
-el.innerHTML += `<div class="node-label">${info}</div>`;
-el.innerHTML += `<div class="port out" onmousedown="startConnect(event, '${node.id}', 'out')"></div>`;
+let info = String(node.config.mode).toUpperCase();
+if (node.config.mode === 'schedule') info += node.config.schedType === 'cron' ? `: ${node.config.cron}` : `: ${node.config.interval}s`;
+el.innerHTML += `<div class="node-label">${escapeHtml(info)}</div>`;
+el.innerHTML += `<div class="port out" onmousedown="startConnect(event, ${jsArg(node.id)}, 'out')"></div>`;
 }
 else if (node.type === 'condition') {
-el.innerHTML += `<div class="port in" onmouseup="endConnect('${node.id}', 'in')"></div>`;
+el.innerHTML += `<div class="port in" onmouseup="endConnect(${jsArg(node.id)}, 'in')"></div>`;
 el.innerHTML += `
-<div class="port out" style="top:14px" onmousedown="startConnect(event, '${node.id}', 'true')">
+<div class="port out" style="top:14px" onmousedown="startConnect(event, ${jsArg(node.id)}, 'true')">
 <span class="port-label">1</span>
 </div>
-<div class="port out" style="top:33px" onmousedown="startConnect(event, '${node.id}', 'false')">
+<div class="port out" style="top:33px" onmousedown="startConnect(event, ${jsArg(node.id)}, 'false')">
 <span class="port-label">0</span>
 </div>
 `;
 } else if (node.type === 'loop') {
-el.innerHTML += `<div class="node-label">COUNT: ${node.config.count}</div>`;
-el.innerHTML += `<div class="port in" onmouseup="endConnect('${node.id}', 'in')"></div>`;
+el.innerHTML += `<div class="node-label">COUNT: ${escapeHtml(node.config.count)}</div>`;
+el.innerHTML += `<div class="port in" onmouseup="endConnect(${jsArg(node.id)}, 'in')"></div>`;
 el.innerHTML += `
-<div class="port out" style="top:14px" onmousedown="startConnect(event, '${node.id}', 'done')">
+<div class="port out" style="top:14px" onmousedown="startConnect(event, ${jsArg(node.id)}, 'done')">
 <span class="port-label">🞪</span>
 </div>
-<div class="port out" style="top:33px" onmousedown="startConnect(event, '${node.id}', 'body')">
+<div class="port out" style="top:33px" onmousedown="startConnect(event, ${jsArg(node.id)}, 'body')">
 <span class="port-label">⟳</span>
 </div>
 <div style="font-size:0.6rem; color:var(--accent); text-align:center; font-weight:bold" class="loop-counter"></div>
 `;
 } else if (node.type === 'loop_array') {
 el.innerHTML += `<div class="node-label">ARRAY LOOP</div>`;
-el.innerHTML += `<div class="port in" onmouseup="endConnect('${node.id}', 'in')"></div>`;
+el.innerHTML += `<div class="port in" onmouseup="endConnect(${jsArg(node.id)}, 'in')"></div>`;
 el.innerHTML += `
-<div class="port out" style="top:14px" onmousedown="startConnect(event, '${node.id}', 'done')">
+<div class="port out" style="top:14px" onmousedown="startConnect(event, ${jsArg(node.id)}, 'done')">
 <span class="port-label">🞪</span>
 </div>
-<div class="port out" style="top:33px" onmousedown="startConnect(event, '${node.id}', 'body')">
+<div class="port out" style="top:33px" onmousedown="startConnect(event, ${jsArg(node.id)}, 'body')">
 <span class="port-label">⟳</span>
 </div>
 <div style="font-size:0.6rem; color:var(--accent); text-align:center; font-weight:bold" class="loop-counter"></div>
 `;
 } else if (node.type === 'telegram') {
-el.innerHTML += `<div class="node-label">${node.config.method}</div>`;
-el.innerHTML += `<div class="port in" onmouseup="endConnect('${node.id}', 'in')"></div>`;
-el.innerHTML += `<div class="port out" onmousedown="startConnect(event, '${node.id}', 'out')"></div>`;
+el.innerHTML += `<div class="node-label">${escapeHtml(node.config.method)}</div>`;
+el.innerHTML += `<div class="port in" onmouseup="endConnect(${jsArg(node.id)}, 'in')"></div>`;
+el.innerHTML += `<div class="port out" onmousedown="startConnect(event, ${jsArg(node.id)}, 'out')"></div>`;
 } else if (node.type === 'delay') {
-el.innerHTML += `<div class="node-label">WAIT: ${node.config.ms}ms</div>`;
-el.innerHTML += `<div class="port in" onmouseup="endConnect('${node.id}', 'in')"></div>`;
-el.innerHTML += `<div class="port out" onmousedown="startConnect(event, '${node.id}', 'out')"></div>`;
+el.innerHTML += `<div class="node-label">WAIT: ${escapeHtml(node.config.ms)}ms</div>`;
+el.innerHTML += `<div class="port in" onmouseup="endConnect(${jsArg(node.id)}, 'in')"></div>`;
+el.innerHTML += `<div class="port out" onmousedown="startConnect(event, ${jsArg(node.id)}, 'out')"></div>`;
 } else {
-el.innerHTML += `<div class="port in" onmouseup="endConnect('${node.id}', 'in')"></div>`;
-el.innerHTML += `<div class="port out" onmousedown="startConnect(event, '${node.id}', 'out')"></div>`;
+el.innerHTML += `<div class="port in" onmouseup="endConnect(${jsArg(node.id)}, 'in')"></div>`;
+el.innerHTML += `<div class="port out" onmousedown="startConnect(event, ${jsArg(node.id)}, 'out')"></div>`;
 }
 if (node.id === selectedNodeId) el.classList.add('selected');
 el.onmousedown = (e) => {
@@ -728,6 +810,7 @@ svg.appendChild(fobj);
 }
 function deleteConnection(fIdx, tIdx, conn) {
 connections = connections.filter(c => c !== conn);
+dirty = true;
 render();
 log("Connection removed.");
 }
@@ -740,17 +823,21 @@ updatePan();
 const newX = e.clientX - dragInfo.offset.x - panX;
 const newY = e.clientY - dragInfo.offset.y - panY;
 dragDist = Math.abs(newX - dragInfo.node.x) + Math.abs(newY - dragInfo.node.y);
-dragInfo.node.x = Math.round(newX / 20) * 20;
-dragInfo.node.y = Math.round(newY / 20) * 20;
+const x = Math.round(newX / 20) * 20, y = Math.round(newY / 20) * 20;
+if (x === dragInfo.node.x && y === dragInfo.node.y) return;
+dragInfo.node.x = x;
+dragInfo.node.y = y;
+dirty = true;
 render();
 }
 };
 window.onmouseup = () => { 
-  if(isPanning) { isPanning = false; saveFlow(); }
+  isPanning = false;
   dragInfo.active = false; 
 };
+window.onbeforeunload = (e) => { if (dirty) e.preventDefault(); };
 window.onkeydown = (e) => {
-if(e.key === "Delete" && selectedNodeId && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA") {
+if(e.key === "Delete" && selectedNodeId && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA" && !isAnyModalOpen()) {
 deleteNode();
 }
 };
@@ -763,6 +850,7 @@ if (connInfo.active && connInfo.from !== id) {
 const dup = connections.some(c => c.from === connInfo.from && c.fromPort === connInfo.fromPort && c.to === id);
 if (!dup) {
 connections.push({ from: connInfo.from, fromPort: connInfo.fromPort, to: id });
+dirty = true;
 render();
 }
 connInfo.active = false;
@@ -785,19 +873,19 @@ if (node.type === 'start') {
 }
 for (let key of keys) {
 if (key === 'mode' && node.type === 'start') {
-html += `<label>Mode</label><select id="cfg-${key}" onchange="updateStartMode('${node.id}', this.value)">
+html += `<label>Mode</label><select id="cfg-${key}" onchange="redrawConfig(${jsArg(node.id)})">
 <option value="manual" ${node.config[key]=='manual'?'selected':''}>Manual</option>
 <option value="schedule" ${node.config[key]=='schedule'?'selected':''}>Schedule</option>
 <option value="webhook" ${node.config[key]=='webhook'?'selected':''}>Webhook</option>
 </select>`;
 if (node.config.mode === 'webhook') {
   const p = node.config.path || node.id;
-  const pub = `https://${tunnelHostGlobal}/webhook/${p}`;
-  html += `<label>Webhook URL (from tunnel settings)</label><div class="copyable-url" onclick="copyToClipboard('${pub}', this)" title="Click to copy">${pub}</div>`;
+  const pub = webhookBase() + p.replace(/^\/+|\/+$/g, '');
+  html += `<label>Webhook URL (${tunnel.url ? 'public, through the tunnel' : 'local network only: the tunnel is not connected'})</label><div class="copyable-url" onclick="copyToClipboard(${jsArg(pub)})" title="Click to copy">${escapeHtml(pub)}</div>`;
 }
 } else if (key === 'path' && node.type === 'start') {
   if (node.config.mode === 'webhook') {
-html += `<label>Webhook Path (optional)</label><input id="cfg-${key}" value="${node.config[key]}" placeholder="e.g. my-trigger (default is node ID)">`;
+html += `<label>Webhook Path (optional)</label><input id="cfg-${key}" value="${escapeHtml(node.config[key])}" placeholder="e.g. my-trigger (default is node ID)">`;
   } else {
 continue;
   }
@@ -816,7 +904,7 @@ html += `<label>Operator</label><select id="cfg-${key}">
 </select>`;
 } else if (key === 'method') {
 if (node.type === 'telegram') {
-html += `<label>Method</label><select id="cfg-${key}" onchange="updateTelegramFields('${node.id}', this.value)">
+html += `<label>Method</label><select id="cfg-${key}" onchange="redrawConfig(${jsArg(node.id)})">
 <option value="sendMessage" ${node.config[key]=='sendMessage'?'selected':''}>sendMessage</option>
 <option value="sendPhoto" ${node.config[key]=='sendPhoto'?'selected':''}>sendPhoto</option>
 </select>`;
@@ -831,36 +919,36 @@ html += `<label>Method</label><select id="cfg-${key}">
 }
 
 } else if (node.type === 'read_table' && key === 'table') {
-html += `<label>Table Name</label><input id="cfg-${key}" value="${node.config[key]}" placeholder="e.g. users">`;
+html += `<label>Table Name</label><input id="cfg-${key}" value="${escapeHtml(node.config[key])}" placeholder="e.g. users">`;
 } else if (node.type === 'write_table') {
 if (key === 'table') {
-html += `<label>Table Name</label><input id="cfg-${key}" value="${node.config[key]}" placeholder="e.g. users">`;
+html += `<label>Table Name</label><input id="cfg-${key}" value="${escapeHtml(node.config[key])}" placeholder="e.g. users">`;
 } else if (key === 'write_mode') {
 html += `<label>Write Mode</label><select id="cfg-${key}">
 <option value="append" ${node.config[key]=='append'?'selected':''}>Append Row</option>
 <option value="overwrite" ${node.config[key]=='overwrite'?'selected':''}>Overwrite All Data</option>
 </select>`;
 } else if (key === 'data') {
-html += `<label>JSON Data to Write</label><textarea id="cfg-${key}" rows="3" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${node.config[key]}</textarea>`;
+html += `<label>JSON Data to Write</label><textarea id="cfg-${key}" rows="3" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${escapeHtml(node.config[key])}</textarea>`;
 }
 } else if (node.type === 'loop_array' && key === 'array') {
-html += `<label>Array Variable (e.g. {{read_table_1.data}})</label><input id="cfg-${key}" value="${node.config[key]}">`;
+html += `<label>Array Variable (e.g. {{read_table_1.data}})</label><input id="cfg-${key}" value="${escapeHtml(node.config[key])}">`;
 } else if (node.type === 'break_loop' && key === 'loop_id') {
 let loopNodes = nodes.filter(n => n.type === 'loop' || n.type === 'loop_array');
-let opts = '<option value="">-- None (Skip) --</option>';
+let opts = '<option value="">-- Innermost loop --</option>';
 loopNodes.forEach(ln => {
-opts += `<option value="${ln.id}" ${node.config[key] === ln.id ? 'selected' : ''}>${ln.id}</option>`;
+opts += `<option value="${escapeHtml(ln.id)}" ${node.config[key] === ln.id ? 'selected' : ''}>${escapeHtml(ln.id)}</option>`;
 });
 html += `<label>Target Loop to Break</label><select id="cfg-${key}">${opts}</select>`;
 } else if (node.type === 'http' && key === 'headers') {
-html += `<label>Headers (Key: Value)</label><textarea id="cfg-${key}" rows="2" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${node.config[key]}</textarea>`;
+html += `<label>Headers (Key: Value)</label><textarea id="cfg-${key}" rows="2" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${escapeHtml(node.config[key])}</textarea>`;
 } else if (node.type === 'http' && key === 'body') {
-html += `<label>Body</label><textarea id="cfg-${key}" rows="3" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${node.config[key]}</textarea>`;
+html += `<label>Body</label><textarea id="cfg-${key}" rows="3" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${escapeHtml(node.config[key])}</textarea>`;
 } else if (node.type === 'transform' && key === 'script') {
-html += `<label>Script Instructions (e.g. SET temp = 25)</label><textarea id="cfg-${key}" rows="5" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${node.config[key]}</textarea>`;
+html += `<label>Script Instructions (e.g. SET temp = 25)</label><textarea id="cfg-${key}" rows="5" style="width:100%; background:#0d1117; color:white; border:1px solid var(--node-border); border-radius:6px; font-family:monospace">${escapeHtml(node.config[key])}</textarea>`;
 } else if (key === 'schedType' && node.type === 'start') {
 let d = (node.config.mode === 'schedule') ? 'block' : 'none';
-html += `<div style="display:${d}"><label>Schedule Type</label><select id="cfg-${key}" onchange="updateStartMode('${node.id}', document.getElementById('cfg-mode').value)">
+html += `<div style="display:${d}"><label>Schedule Type</label><select id="cfg-${key}" onchange="redrawConfig(${jsArg(node.id)})">
 <option value="period" ${node.config[key]=='period'?'selected':''}>Period (Interval)</option>
 <option value="cron" ${node.config[key]=='cron'?'selected':''}>Cron (Time Expression)</option>
 </select></div>`;
@@ -873,7 +961,7 @@ html += `<div style="display:${d}"><label>Next Run After</label><select id="cfg-
 } else if (key === 'immediate' && node.type === 'start') {
 let d = (node.config.mode === 'schedule' && node.config.schedType === 'period') ? 'block' : 'none';
 html += `<div style="display:${d}"><label><input type="checkbox" id="cfg-${key}" style="width:auto; margin-bottom:10px" ${node.config[key] ? 'checked' : ''}> Run Immediately on Activation</label></div>`;
-} else if (key === 'last_run' || key === 'last_finished' || key === 'enabled') {
+} else if (key === 'last_run' || key === 'last_finished' || key === 'enabled') {  // the first two come from old files
 continue;
 } else {
 // Decide visibility for Start node fields
@@ -894,44 +982,14 @@ if (node.type === 'telegram') {
 if (node.config.method === 'sendMessage' && (key === 'url' || key === 'caption')) display = 'none';
 if (node.config.method === 'sendPhoto' && key === 'text') display = 'none';
 }
-html += `<div style="display:${display}"><label>${key}</label><input id="cfg-${key}" value="${node.config[key]}"></div>`;
+html += `<div style="display:${display}"><label>${key}</label><input id="cfg-${key}" value="${escapeHtml(node.config[key])}"></div>`;
 }
 }
 fields.innerHTML = html;
 }
-function updateStartMode(id, mode) {
-    const node = nodes.find(n => n.id === id);
-    if (!node) return;
-    const numericKeys = ['ms','interval','count','last_run','last_finished'];
-    for (let key in node.config) {
-        const el = document.getElementById(`cfg-${key}`);
-        if (el) {
-            if (el.type === 'checkbox') node.config[key] = el.checked;
-            else if (numericKeys.includes(key)) node.config[key] = parseInt(el.value,10)||0;
-            else node.config[key] = el.value;
-        }
-    }
-    node.config.mode = mode;
-    openConfig(node, true);
-}
-function updateTelegramFields(id, method) {
-const node = nodes.find(n => n.id === id);
-if (!node) return;
-const numericKeys = ['ms','interval','count','last_run','last_finished'];
-for (let key in node.config) {
-    const el = document.getElementById(`cfg-${key}`);
-    if (el) {
-        if (numericKeys.includes(key)) node.config[key] = parseInt(el.value,10)||0;
-        else node.config[key] = el.value;
-    }
-}
-node.config.method = method;
-openConfig(node, true);
-}
-const numericKeys = ['ms', 'interval', 'count', 'last_run', 'last_finished'];
-function closeConfig() {
-const node = nodes.find(n => n.id === selectedNodeId);
-if (!node) return;
+const numericKeys = ['ms', 'interval', 'count'];
+// Copies the form into the node. Fields that are not shown keep their value.
+function readConfigForm(node) {
 for (let key in node.config) {
 const el = document.getElementById(`cfg-${key}`);
 if (!el) continue;
@@ -939,6 +997,18 @@ if (el.type === 'checkbox') node.config[key] = el.checked;
 else if (numericKeys.includes(key)) node.config[key] = parseInt(el.value, 10) || 0;
 else node.config[key] = el.value;
 }
+dirty = true;
+}
+function redrawConfig(id) {
+const node = nodes.find(n => n.id === id);
+if (!node) return;
+readConfigForm(node);
+openConfig(node, true);
+}
+function closeConfig() {
+const node = nodes.find(n => n.id === selectedNodeId);
+if (!node) return;
+readConfigForm(node);
 document.getElementById('config-panel').classList.remove('open');
 render();
 log(`Updated config for ${selectedNodeId}`);
@@ -946,39 +1016,43 @@ log(`Updated config for ${selectedNodeId}`);
 function deleteNode() {
 nodes = nodes.filter(n => n.id !== selectedNodeId);
 connections = connections.filter(c => c.from !== selectedNodeId && c.to !== selectedNodeId);
+dirty = true;
 document.getElementById('config-panel').classList.remove('open');
 render();
 log(`Deleted node ${selectedNodeId}`);
 }
 async function saveFlow() {
-try {
-await fetchWithLoader(`/api/flow?name=${encodeURIComponent(currentFlow)}`, {
+if (!loaded) { log(`⚠ Flow ${currentFlow} is not loaded, nothing to save.`); return false; }
+const ok = await send(`/api/flow?name=${encodeURIComponent(currentFlow)}`, {
 method: 'POST',
 body: JSON.stringify({ nodes, connections, pan: {x: panX, y: panY} })
 });
-log(`Flow ${currentFlow} saved.`);
-} catch(e) { log("Error saving flow."); }
+if (ok) { dirty = false; log(`Flow ${currentFlow} saved.`); }
+return ok;
 }
 async function deleteCurrentFlow() {
 if(!confirm(`Delete flow "${currentFlow}"?`)) return;
-await fetchWithLoader(`/api/flow?name=${encodeURIComponent(currentFlow)}`, { method: 'DELETE' });
+if (!await send(`/api/flow?name=${encodeURIComponent(currentFlow)}`, { method: 'DELETE' })) return;
+dirty = false; loaded = false;
 currentFlow = "default";
 await refreshFlowList();
 await openFlow(currentFlow);
 }
 async function runFlow() {
+// The device runs the saved version, so save first or old steps would run
+if (dirty && !await saveFlow()) return;
 log(`Triggering flow ${currentFlow}...`);
-await fetchWithLoader(`/api/run?name=${encodeURIComponent(currentFlow)}`, { method: 'POST' });
+await send(`/api/run?name=${encodeURIComponent(currentFlow)}`);
 }
 async function stopFlow() {
 log("Sending stop request...");
 document.querySelectorAll('.node').forEach(n => n.classList.remove('executing'));
-await fetchWithLoader('/api/stop', { method: 'POST' });
+await send('/api/stop');
 }
 function openWifiConfig() {
 if (isAnyModalOpen()) return;
 document.getElementById('wifi-ssid').value = wifiData.ssid || '';
-document.getElementById('wifi-pass').value = wifiData.pass || '';
+document.getElementById('wifi-pass').value = '';
 document.getElementById('wifi-panel').classList.add('open');
 }
 async function saveWifi() {
@@ -986,50 +1060,84 @@ const ssid = document.getElementById('wifi-ssid').value;
 const pass = document.getElementById('wifi-pass').value;
 if(!ssid) return alert("SSID required");
 log("Saving WiFi config...");
-await fetchWithLoader('/api/wifi', {
-method: 'POST',
-body: JSON.stringify({ ssid, pass })
-});
-alert("Settings saved. Device will reboot now.");
-setTimeout(() => location.reload(), 2000);
+if (!await send('/api/wifi', { method: 'POST', body: JSON.stringify({ ssid, pass }) })) return;
+alert("Settings saved. The device restarts and joins the network, its address may change.");
+setTimeout(() => location.reload(), 5000);
 }
-let tunnelEnabledGlobal = false;
-let tunnelHostGlobal = "domain.com";
-let tunnelPortGlobal = 443;
-let tunnelProtocolGlobal = "wss";
-async function initTunnelGlobals() {
+async function openSettings() {
+if (isAnyModalOpen()) return;
 try {
-const res = await fetchWithLoader('/api/tunnel/config');
-const data = await res.json();
-tunnelEnabledGlobal = data.enabled;
-tunnelHostGlobal = data.host;
-tunnelPortGlobal = data.port;
-tunnelProtocolGlobal = data.protocol || "http";
-} catch(e) {}
+const s = await (await fetchWithLoader('/api/settings')).json();
+document.getElementById('set-pass').value = '';
+document.getElementById('set-pass').placeholder = s.hasPass ? 'Leave empty to keep the current one' : 'Not set, at least 8 characters';
+document.getElementById('set-nopass').checked = false;
+document.getElementById('set-nopass-row').style.display = s.hasPass ? 'block' : 'none';
+document.getElementById('set-tz').value = s.tz || localTimeZone();
+document.getElementById('settings-panel').classList.add('open');
+} catch(e) { log("⚠ Could not read settings."); }
+}
+// Current offset of this computer as a POSIX zone (sign is inverted there)
+function localTimeZone() {
+const west = new Date().getTimezoneOffset(), a = Math.abs(west);
+if (!west) return 'UTC0';
+const hh = String(Math.floor(a / 60)).padStart(2, '0'), mm = a % 60 ? String(a % 60).padStart(2, '0') : '';
+return `<${west < 0 ? '+' : '-'}${hh}${mm}>${west < 0 ? '-' : ''}${Math.floor(a / 60)}${mm ? ':' + mm : ''}`;
+}
+async function saveSettings() {
+const body = { tz: document.getElementById('set-tz').value.trim() };
+const pass = document.getElementById('set-pass').value;
+if (pass) body.pass = pass;
+else if (document.getElementById('set-nopass').checked) body.pass = '';
+if (!await send('/api/settings', { method: 'POST', body: JSON.stringify(body) })) return;
+document.getElementById('settings-panel').classList.remove('open');
+log("Settings saved.");
+if ('pass' in body) document.getElementById('pass-warning').style.display = body.pass ? 'none' : 'block';
+if (body.pass) alert('Password saved. The browser will now ask for it: user name "admin".');
+}
+async function uploadFirmware() {
+const file = document.getElementById('ota-file').files[0];
+if (!file) return alert('Choose a .bin file');
+if (dirty && !confirm('Unsaved changes in the flow will be lost. Continue?')) return;
+const btn = document.getElementById('ota-btn');
+btn.disabled = true;
+btn.innerText = 'Uploading, do not switch off...';
+const form = new FormData();
+form.append('firmware', file);
+const ok = await send('/api/ota', { method: 'POST', body: form });
+btn.disabled = false;
+btn.innerText = 'Update firmware';
+if (!ok) return;
+dirty = false;
+alert('Firmware updated, the device is restarting.');
+setTimeout(() => location.reload(), 8000);
+}
+let tunnel = { enabled: false, host: '', port: 443, protocol: 'wss', subdomain: '', hasToken: false, url: '' };
+function webhookBase() {
+return tunnel.url ? `https://${tunnel.url}/webhook/` : `http://${window.location.host}/webhook/`;
+}
+async function loadTunnel() {
+try { tunnel = await (await fetchWithLoader('/api/tunnel/config')).json(); } catch(e) {}
 }
 async function openTunnelPanel() {
 if (isAnyModalOpen()) return;
-await initTunnelGlobals();
-document.getElementById('tunnel-enabled').checked = tunnelEnabledGlobal;
-document.getElementById('tunnel-protocol').value = tunnelProtocolGlobal;
-document.getElementById('tunnel-host').value = tunnelHostGlobal;
-document.getElementById('tunnel-port').value = tunnelPortGlobal;
+await loadTunnel();
+document.getElementById('tunnel-enabled').checked = tunnel.enabled;
+for (const key of ['protocol', 'host', 'port', 'subdomain']) document.getElementById('tunnel-' + key).value = tunnel[key];
+document.getElementById('tunnel-token').value = '';
+document.getElementById('tunnel-token').placeholder = tunnel.hasToken ? 'Leave empty to keep the current one' : 'From the server settings';
+document.getElementById('tunnel-state').innerText = tunnel.url ? `Connected: ${tunnel.url}` : 'Not connected';
 document.getElementById('tunnel-panel').classList.add('open');
 }
 async function saveTunnelConfig() {
-const enabled = document.getElementById('tunnel-enabled').checked;
-const protocol = document.getElementById('tunnel-protocol').value;
-const host = document.getElementById('tunnel-host').value.trim();
-const port = parseInt(document.getElementById('tunnel-port').value) || 80;
-await fetchWithLoader('/api/tunnel/config', {
-method: 'POST',
-body: JSON.stringify({ enabled, protocol, host, port })
-});
-log(`Tunnel settings saved. Enabled: ${enabled}`);
+const val = key => document.getElementById('tunnel-' + key).value.trim();
+const body = { enabled: document.getElementById('tunnel-enabled').checked, protocol: val('protocol'), host: val('host'),
+port: parseInt(val('port')) || 443, token: val('token'), subdomain: val('subdomain') };
+if (!await send('/api/tunnel/config', { method: 'POST', body: JSON.stringify(body) })) return;
+log(`Tunnel settings saved. Enabled: ${body.enabled}`);
 document.getElementById('tunnel-panel').classList.remove('open');
-initTunnelGlobals(); // Refresh globals
+loadTunnel();
 }
-initTunnelGlobals().then(() => init());
+loadTunnel().then(() => init());
 </script>
 </body>
 </html>
