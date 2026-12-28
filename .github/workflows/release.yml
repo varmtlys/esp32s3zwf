@@ -1,53 +1,78 @@
-name: Release
+name: Build
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  pull_request:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # Pinned: core 4.x refuses https without a CA certificate, which breaks the
+  # HTTP and Telegram nodes
+  ESP32_CORE: esp32:esp32@3.3.13
+  WEBSOCKETS: WebSockets@2.7.2
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the web UI script syntax
+        run: |
+          sed -n '/<script>/,/<\/script>/p' web_ui.h | sed '1d;$d' > /tmp/ui.js
+          test -s /tmp/ui.js
+          node --check /tmp/ui.js
       - run: pipx install platformio
       - run: pio test -e native_test
 
   build:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
       - name: Install ESP32 core and libraries
         run: |
-          arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-          arduino-cli lib install "WebSockets"
+          arduino-cli core install "$ESP32_CORE" --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli lib install "$WEBSOCKETS"
       - name: Compile firmware (ESP32-S3 Zero)
-        # arduino-cli requires the sketch dir name to match the .ino name
+        # arduino-cli requires the sketch dir name to match the .ino name.
+        # partitions.csv next to the sketch replaces the selected scheme, but the
+        # size limit does not follow it, hence upload.maximum_size (one app slot).
         run: |
           mkdir esp32n8n
-          cp *.ino *.h esp32n8n/
-          arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled,PartitionScheme=min_spiffs" --output-dir build esp32n8n
+          cp *.ino *.h partitions.csv esp32n8n/
+          sed -i "s|FW_VERSION \"dev\"|FW_VERSION \"$VERSION\"|" esp32n8n/config.h
+          grep -F "FW_VERSION \"$VERSION\"" esp32n8n/config.h
+          arduino-cli compile --fqbn "esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=enabled,PartitionScheme=custom" --build-property upload.maximum_size=1572864 --output-dir build esp32n8n
       - name: Rename artifacts
+        if: github.ref_type == 'tag'
         run: |
           cd build
-          mv esp32n8n.ino.bin esp32s3zwf-${GITHUB_REF_NAME}.bin
-          mv esp32n8n.ino.merged.bin esp32s3zwf-${GITHUB_REF_NAME}-full.bin
-          mv esp32n8n.ino.bootloader.bin bootloader.bin
-          mv esp32n8n.ino.partitions.bin partitions.bin
+          mv esp32n8n.ino.bin "esp32s3zwf-$VERSION.bin"
+          mv esp32n8n.ino.merged.bin "esp32s3zwf-$VERSION-full.bin"
       - name: Create GitHub Release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: |
-            build/esp32s3zwf-*.bin
-            build/bootloader.bin
-            build/partitions.bin
+          files: build/esp32s3zwf-*.bin
           body: |
             ESP32-S3 Zero WorkFlow firmware ${{ github.ref_name }}
 
-            - `esp32s3zwf-${{ github.ref_name }}-full.bin` — flash at offset 0x0 (full image, first install)
-            - `esp32s3zwf-${{ github.ref_name }}.bin` — app only, for OTA update via web UI
+            **First install:** `esp32s3zwf-${{ github.ref_name }}-full.bin`, flash at offset 0x0:
+
+            ```
+            esptool --chip esp32s3 write_flash 0x0 esp32s3zwf-${{ github.ref_name }}-full.bin
+            ```
+
+            This erases flows, tables and settings on the device.
+
+            **Update from v1.0.0-rc2 or later:** `esp32s3zwf-${{ github.ref_name }}.bin`, upload it in the web UI under Settings. Flows and settings are kept.
